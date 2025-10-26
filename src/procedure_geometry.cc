@@ -158,7 +158,7 @@ void create_satelite(std::vector<glm::vec4>& satelite_vertices, std::vector<glm:
     float init_x = 500.0f;
     float init_y = 50.0f;
     float init_z = 0.0f;
-    float vertex_offset = 0.0f;
+    int vertex_offset = 0;
 
     /*0*/ satelite_vertices.push_back(glm::vec4(init_x, init_y, init_z, 1));
     /*1*/ satelite_vertices.push_back(glm::vec4(init_x + satelite_width, init_y, init_z, 1));
