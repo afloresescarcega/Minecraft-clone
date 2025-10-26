@@ -103,9 +103,12 @@ void create_floor(std::vector<glm::vec4>& floor_vertices, std::vector<glm::uvec3
     floor_faces.clear();
 
     int counter = 0;
-    for(float z = 0.0f; z < 100.0f; z += (float)kTileLen){
-        for(float y = 0.0f; y < 50.0f; y += (float)kTileLen){
-            for(float x = 0.0f; x < 100.0f; x += (float)kTileLen){
+    for(int z_i = 0; z_i < 100; z_i += static_cast<int>(kTileLen)){
+        float z = static_cast<float>(z_i);
+        for(int y_i = 0; y_i < 50; y_i += static_cast<int>(kTileLen)){
+            float y = static_cast<float>(y_i);
+            for(int x_i = 0; x_i < 100; x_i += static_cast<int>(kTileLen)){
+                float x = static_cast<float>(x_i);
                 double height = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) y + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
                 // std::cout << "This is the height: " << height << std::endl;
                 if(height > 0.0f || y == 0.0f){
@@ -127,9 +130,12 @@ void create_clouds(std::vector<glm::vec4>& clouds_vertices, std::vector<glm::uve
     clouds_vertices.clear();
     clouds_faces.clear();
     int counter = 0;
-    for(float z = -1000.0f; z < 1000.0f; z += (float)kTileLen){
-        for(float y = 200.0f; y < 250.0f; y += (float)kTileLen){
-            for(float x = -1000.0f; x < 1000.0f; x += (float)kTileLen){
+    for(int z_i = -1000; z_i < 1000; z_i += static_cast<int>(kTileLen)){
+        float z = static_cast<float>(z_i);
+        for(int y_i = 200; y_i < 250; y_i += static_cast<int>(kTileLen)){
+            float y = static_cast<float>(y_i);
+            for(int x_i = -1000; x_i < 1000; x_i += static_cast<int>(kTileLen)){
+                float x = static_cast<float>(x_i);
                 double height = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) y + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
                 // std::cout << "This is the height: " << height << std::endl;
                 if(height > 0.5f){
