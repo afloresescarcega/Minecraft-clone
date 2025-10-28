@@ -63,7 +63,7 @@ void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
     /*5*/ obj_vertices.push_back(p5);
     /*6*/ obj_vertices.push_back(p6);
     /*7*/ obj_vertices.push_back(p7);
-    if(cull){
+    if(!cull){
     // Arbitrarily chosen front
         obj_faces.push_back(glm::uvec3(vertex_offset + 2, vertex_offset + 1, vertex_offset));
         obj_faces.push_back(glm::uvec3(vertex_offset + 3, vertex_offset + 2, vertex_offset));
