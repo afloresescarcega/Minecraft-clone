@@ -161,6 +161,16 @@ void GUI::applyMovement(float speed, const glm::vec3& direction) {
 	wrapEyePosition();
 }
 
+void GUI::applyVelocity(const glm::vec3& vel) {
+	glm::vec3 movement = vel;
+	if (fps_mode_) {
+		movement = glm::vec3(vel.x, 0.0f, vel.z);  // Only apply horizontal velocity in FPS mode
+	}
+	displacement_ += movement;
+	eye_ += movement;
+	wrapEyePosition();
+}
+
 CollisionCoordinates GUI::extractCoordinates(const glm::vec3& pred_eye, const glm::vec3& pred_displacement) const {
 	return {
 		pred_displacement[0],
@@ -173,65 +183,105 @@ CollisionCoordinates GUI::extractCoordinates(const glm::vec3& pred_eye, const gl
 	};
 }
 
+void GUI::updateVelocity(float delta_time)
+{
+    // Get current input state
+    int w_state = glfwGetKey(window_, GLFW_KEY_W);
+    int s_state = glfwGetKey(window_, GLFW_KEY_S);
+    int a_state = glfwGetKey(window_, GLFW_KEY_A);
+    int d_state = glfwGetKey(window_, GLFW_KEY_D);
+
+    // Calculate desired movement direction based on input
+    glm::vec3 input_direction(0.0f);
+
+    if (w_state == GLFW_PRESS) {
+        input_direction += look_;
+        moving_forward = true;
+    } else {
+        moving_forward = false;
+    }
+
+    if (s_state == GLFW_PRESS) {
+        input_direction -= look_;
+    }
+
+    if (a_state == GLFW_PRESS) {
+        input_direction -= tangent_;
+    }
+
+    if (d_state == GLFW_PRESS) {
+        input_direction += tangent_;
+    }
+
+    // Normalize direction if we have input
+    if (glm::length(input_direction) > 0.001f) {
+        input_direction = glm::normalize(input_direction);
+
+        // In FPS mode, remove vertical component
+        if (fps_mode_) {
+            input_direction.y = 0.0f;
+            if (glm::length(input_direction) > 0.001f) {
+                input_direction = glm::normalize(input_direction);
+            }
+        }
+
+        // Apply acceleration in the input direction
+        velocity_ += input_direction * acceleration_ * delta_time;
+    }
+
+    // Apply friction
+    velocity_ *= friction_;
+
+    // Clamp velocity to max speed
+    float current_speed = glm::length(velocity_);
+    float max_speed = is_sprinting_ ? max_sprint_speed_ : max_walk_speed_;
+
+    if (current_speed > max_speed) {
+        velocity_ = glm::normalize(velocity_) * max_speed;
+    }
+
+    // Apply velocity with collision detection
+    if (glm::length(velocity_) > 0.001f) {
+        glm::vec3 frame_movement = velocity_ * delta_time;
+        glm::vec3 pred_eye = eye_ + frame_movement;
+        glm::vec3 pred_displacement = displacement_ + glm::dvec3(frame_movement);
+
+        auto coords = extractCoordinates(pred_eye, pred_displacement);
+
+        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
+            applyVelocity(frame_movement);
+        } else {
+            // Stop velocity on collision
+            velocity_ = glm::vec3(0.0f);
+        }
+    }
+}
+
 bool GUI::captureWASDUPDOWN(int key, int action)
 {
-    moving_forward = false;
+    // Track input state (note: this doesn't apply acceleration yet, that happens in updateVelocity)
     glm::vec3 directup = glm::vec3(0.0f, 1.0f, 0.0f);
-	if (key == GLFW_KEY_W && action != GLFW_RELEASE) { // Forward
-        moving_forward = true;
 
-		glm::vec3 movement = fps_mode_ ? zoom_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * look_ : zoom_speed_ * look_;
-		glm::vec3 pred_eye = eye_ + movement;
-		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
-
-		auto coords = extractCoordinates(pred_eye, pred_displacement);
-
-        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
-			applyMovement(zoom_speed_, look_);
-			if (!fps_mode_) {
-				std:: cout << eye_.y << std::endl;
-				std:: cout << eye_.y << std::endl;
-			}
+    // Double-tap W sprint detection
+    if (key == GLFW_KEY_W) {
+        if (action == GLFW_PRESS) {
+            double current_time = glfwGetTime();
+            if (current_time - last_w_release_time_ < sprint_window_) {
+                is_sprinting_ = true;
+            }
+        } else if (action == GLFW_RELEASE) {
+            last_w_release_time_ = glfwGetTime();
+            is_sprinting_ = false;  // Stop sprinting when W is released
         }
-	} else if (key == GLFW_KEY_S) { // Backward
-		moving_forward = true;
+    }
 
-		glm::vec3 movement = fps_mode_ ? -zoom_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * look_ : -zoom_speed_ * look_;
-		glm::vec3 pred_eye = eye_ + movement;
-		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
+    // Cancel sprint on backward movement or strafe only
+    if (key == GLFW_KEY_S && action != GLFW_RELEASE) {
+        is_sprinting_ = false;
+    }
 
-		auto coords = extractCoordinates(pred_eye, pred_displacement);
-
-        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
-			applyMovement(-zoom_speed_, look_);
-        }
-	} else if (key == GLFW_KEY_A) { // Strafe left
-		moving_forward = true;
-
-		glm::vec3 movement = fps_mode_ ? -pan_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * tangent_ : -pan_speed_ * tangent_;
-		glm::vec3 pred_eye = eye_ + movement;
-		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
-
-		auto coords = extractCoordinates(pred_eye, pred_displacement);
-
-        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
-			applyMovement(-pan_speed_, tangent_);
-        }
-	} else if (key == GLFW_KEY_D) { // Strafe right
-		moving_forward = true;
-
-		glm::vec3 movement = fps_mode_ ? pan_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * tangent_ : pan_speed_ * tangent_;
-		glm::vec3 pred_eye = eye_ + movement;
-		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
-
-		auto coords = extractCoordinates(pred_eye, pred_displacement);
-
-        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
-			applyMovement(pan_speed_, tangent_);
-        }
-	}
-
-    if (key == GLFW_KEY_DOWN) { // Jump
+    // Jump handling
+    if (key == GLFW_KEY_DOWN) {
 		if (fps_mode_){
             feet_above_ground = true;
             y_velocity = 6.5f;
@@ -239,7 +289,9 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 		else
 			center_ -= pan_speed_ * directup;
 		return true;
-	} if (key == GLFW_KEY_SPACE && !feet_above_ground) { // Jump
+	}
+
+    if (key == GLFW_KEY_SPACE && !feet_above_ground) {
 		if (fps_mode_){
             just_jumped = true;
             feet_above_ground = true;
@@ -247,13 +299,16 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 		else
 			center_ += pan_speed_ * directup;
 		return true;
-	} else if (key == GLFW_KEY_UP) {
+	}
+
+    if (key == GLFW_KEY_UP) {
 		if (fps_mode_)
 			eye_ += pan_speed_ * directup;
 		else
 			center_ += pan_speed_ * directup;
 		return true;
 	}
+
 	return false;
 }
 

@@ -265,6 +265,9 @@ int main(int argc, char* argv[])
 		float dt = (float) (fp_ms.count() / 1000);
         time += .01f;
 
+        // Update velocity-based movement (acceleration, friction, sprint)
+        gui.updateVelocity(dt);
+
         // find the y of the nearest block underneath the player that exists
         float max_y_under_player =  kTileLen * floor(gui.eye_.y/kTileLen) - 7.5f;
         // std::cout << "actual y: " << gui.eye_.y << "floored: " << max_y_under_player << std::endl; 

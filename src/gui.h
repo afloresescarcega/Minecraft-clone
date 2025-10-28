@@ -86,6 +86,18 @@ public:
     float y_velocity = 0.0f;
     bool moving_forward = false;
 
+    // Velocity-based movement system
+    glm::vec3 velocity_ = glm::vec3(0.0f);  // Current horizontal velocity
+    float acceleration_ = 500.0f;            // Acceleration when moving
+    float friction_ = 0.40f;                 // Friction coefficient (0.40 = slow down faster)
+    float max_walk_speed_ = 40.0f;           // Maximum walking speed (10x original)
+    float max_sprint_speed_ = 60.0f;         // Maximum sprinting speed (10x original)
+
+    // Sprint mechanics
+    bool is_sprinting_ = false;
+    double last_w_release_time_ = 0.0;
+    const double sprint_window_ = 0.3;       // 300ms window for double-tap
+
 
 
 	GLFWwindow* window_;
@@ -133,12 +145,14 @@ public:
 
 
 	bool captureWASDUPDOWN(int key, int action);
+	void updateVelocity(float delta_time);
 
 	bool play_ = false;
 private:
 	void wrapEyePosition();
 	bool checkCollision(float x, float eye_y, float feet_y, float z, float d_x, float d_y, float d_z) const;
 	void applyMovement(float speed, const glm::vec3& direction);
+	void applyVelocity(const glm::vec3& vel);
 	CollisionCoordinates extractCoordinates(const glm::vec3& pred_eye, const glm::vec3& pred_displacement) const;
 };
 
