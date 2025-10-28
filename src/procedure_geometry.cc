@@ -23,36 +23,36 @@ void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
     glm::vec4 p6 = glm::vec4(origin.x + kTileLen, origin.y + kTileLen, origin.z + kTileLen, 1);
     glm::vec4 p7 = glm::vec4(origin.x, origin.y + kTileLen, origin.z + kTileLen, 1);
 
-    float angle_offset = (kFov*3.14)/180;
-    bool cull = true;
-    // View frustrum culling   
-    for(int i = 8; i > 0; --i){
-        if(glm::angle(glm::vec3(glm::normalize(p0 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p1 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p2 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p3 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p4 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p5 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p6 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p7 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        }
-    }
+    // float angle_offset = (kFov*3.14)/180;
+    bool cull = false;  // Temporarily disabled culling - render all cubes
+    // View frustrum culling - TEMPORARILY DISABLED
+    // for(int i = 8; i > 0; --i){
+    //     if(glm::angle(glm::vec3(glm::normalize(p0 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
+    //         cull = false;
+    //         break;
+    //     } else if(glm::angle(glm::vec3(glm::normalize(p1 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
+    //         cull = false;
+    //         break;
+    //     } else if(glm::angle(glm::vec3(glm::normalize(p2 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
+    //         cull = false;
+    //         break;
+    //     } else if(glm::angle(glm::vec3(glm::normalize(p3 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
+    //         cull = false;
+    //         break;
+    //     } else if(glm::angle(glm::vec3(glm::normalize(p4 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
+    //         cull = false;
+    //         break;
+    //     } else if(glm::angle(glm::vec3(glm::normalize(p5 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
+    //         cull = false;
+    //         break;
+    //     } else if(glm::angle(glm::vec3(glm::normalize(p6 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
+    //         cull = false;
+    //         break;
+    //     } else if(glm::angle(glm::vec3(glm::normalize(p7 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
+    //         cull = false;
+    //         break;
+    //     }
+    // }
 
     /*0*/ obj_vertices.push_back(p0);
     /*1*/ obj_vertices.push_back(p1);
