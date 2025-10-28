@@ -102,6 +102,11 @@ void create_floor(std::vector<glm::vec4>& floor_vertices, std::vector<glm::uvec3
     floor_vertices.clear();
     floor_faces.clear();
 
+    // Pre-allocate memory for maximum possible cubes to avoid repeated reallocations
+    int max_cubes = (100 / static_cast<int>(kTileLen)) * (50 / static_cast<int>(kTileLen)) * (100 / static_cast<int>(kTileLen));
+    floor_vertices.reserve(max_cubes * 8);   // 8 vertices per cube
+    floor_faces.reserve(max_cubes * 12);     // 12 faces per cube
+
     int counter = 0;
     for(int z_i = 0; z_i < 100; z_i += static_cast<int>(kTileLen)){
         float z = static_cast<float>(z_i);
@@ -129,6 +134,12 @@ void create_clouds(std::vector<glm::vec4>& clouds_vertices, std::vector<glm::uve
 
     clouds_vertices.clear();
     clouds_faces.clear();
+
+    // Pre-allocate memory for maximum possible cubes to avoid repeated reallocations
+    int max_cubes = (2000 / static_cast<int>(kTileLen)) * (50 / static_cast<int>(kTileLen)) * (2000 / static_cast<int>(kTileLen));
+    clouds_vertices.reserve(max_cubes * 8);  // 8 vertices per cube
+    clouds_faces.reserve(max_cubes * 12);    // 12 faces per cube
+
     int counter = 0;
     for(int z_i = -1000; z_i < 1000; z_i += static_cast<int>(kTileLen)){
         float z = static_cast<float>(z_i);
