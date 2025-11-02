@@ -143,10 +143,78 @@ void GUI::wrapEyePosition() {
 }
 
 bool GUI::checkCollision(float x, float eye_y, float feet_y, float z, float d_x, float d_y, float d_z) const {
+	// Legacy function - kept for compatibility with main.cc gravity code
 	// negative heights mean air block
 	double top_height    = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) eye_y  + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
 	double bottom_height = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) feet_y + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
 	return feet_y < 55.0 && (top_height > 0.0 || bottom_height > 0.0);
+}
+
+bool GUI::checkPointCollision(float x, float y, float z, const glm::dvec3& displacement) const {
+	// Check if a single point in world space collides with terrain
+	// Uses Perlin noise to determine if there's a solid block at this position
+	double d_x = displacement[0];
+	double d_y = displacement[1];
+	double d_z = displacement[2];
+
+	double height = pn->octaveNoise(
+		1/30.0f * ((double) x + kTileLen * floor(d_x/kTileLen)) + .01,
+		1/30.0f * ((double) y + kTileLen * floor(d_y/kTileLen)) + .01,
+		1/30.0f * ((double) z + kTileLen * floor(d_z/kTileLen)) + .01,
+		3
+	);
+
+	// height > 0.0 means solid block exists at this position
+	return height > 0.0;
+}
+
+bool GUI::checkBoundingBoxCollision(const glm::vec3& position, const glm::dvec3& displacement) const {
+	// position is the eye position (top of character)
+	// Check all 8 corners of the player's bounding box
+
+	float half_width = character_width / 2.0f;
+	float feet_y = position.y - character_eye_height;
+	float head_y = position.y;
+
+	// Define the 8 corners of the bounding box
+	// Bottom 4 corners (at feet level)
+	glm::vec3 corners[8] = {
+		// Bottom corners (feet)
+		glm::vec3(position.x - half_width, feet_y, position.z - half_width),
+		glm::vec3(position.x + half_width, feet_y, position.z - half_width),
+		glm::vec3(position.x - half_width, feet_y, position.z + half_width),
+		glm::vec3(position.x + half_width, feet_y, position.z + half_width),
+
+		// Top corners (head/eyes)
+		glm::vec3(position.x - half_width, head_y, position.z - half_width),
+		glm::vec3(position.x + half_width, head_y, position.z - half_width),
+		glm::vec3(position.x - half_width, head_y, position.z + half_width),
+		glm::vec3(position.x + half_width, head_y, position.z + half_width),
+	};
+
+	// Also check middle points to catch blocks at waist height
+	glm::vec3 middle_corners[4] = {
+		glm::vec3(position.x - half_width, feet_y + character_eye_height/2.0f, position.z - half_width),
+		glm::vec3(position.x + half_width, feet_y + character_eye_height/2.0f, position.z - half_width),
+		glm::vec3(position.x - half_width, feet_y + character_eye_height/2.0f, position.z + half_width),
+		glm::vec3(position.x + half_width, feet_y + character_eye_height/2.0f, position.z + half_width),
+	};
+
+	// Check all 8 corners
+	for (int i = 0; i < 8; i++) {
+		if (checkPointCollision(corners[i].x, corners[i].y, corners[i].z, displacement)) {
+			return true;  // Collision detected
+		}
+	}
+
+	// Check middle corners too
+	for (int i = 0; i < 4; i++) {
+		if (checkPointCollision(middle_corners[i].x, middle_corners[i].y, middle_corners[i].z, displacement)) {
+			return true;  // Collision detected
+		}
+	}
+
+	return false;  // No collision
 }
 
 void GUI::applyMovement(float speed, const glm::vec3& direction) {
@@ -206,11 +274,11 @@ void GUI::updateVelocity(float delta_time)
     }
 
     if (a_state == GLFW_PRESS) {
-        input_direction -= tangent_;
+        input_direction += tangent_;
     }
 
     if (d_state == GLFW_PRESS) {
-        input_direction += tangent_;
+        input_direction -= tangent_;
     }
 
     // Normalize direction if we have input
@@ -240,15 +308,14 @@ void GUI::updateVelocity(float delta_time)
         velocity_ = glm::normalize(velocity_) * max_speed;
     }
 
-    // Apply velocity with collision detection
+    // Apply velocity with bounding box collision detection
     if (glm::length(velocity_) > 0.001f) {
         glm::vec3 frame_movement = velocity_ * delta_time;
         glm::vec3 pred_eye = eye_ + frame_movement;
         glm::vec3 pred_displacement = displacement_ + glm::dvec3(frame_movement);
 
-        auto coords = extractCoordinates(pred_eye, pred_displacement);
-
-        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
+        // Use new bounding box collision detection
+        if (!checkBoundingBoxCollision(pred_eye, pred_displacement)) {
             applyVelocity(frame_movement);
         } else {
             // Stop velocity on collision

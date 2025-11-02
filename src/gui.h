@@ -122,7 +122,11 @@ public:
 	float aspect_;
     float yaw;
     float pitch;
-    float character_radius = .5f;
+
+    // Character bounding box dimensions (similar to Minecraft)
+    float character_width = 0.6f;   // Player width (X and Z)
+    float character_height = 1.8f;  // Player height (Y) - eyes at top
+    float character_eye_height = 1.62f;  // Eye height from feet
 
 	
 	glm::vec3 up_ = glm::vec3(0.0f, 1.0f, 0.0f);
@@ -140,8 +144,9 @@ public:
     /* Init the collisions box with
     *  eyes at center width but top of height (1.75 units)
     *  width and depth = .5
+    *  NOTE: This struct is currently unused - kept for backward compatibility
     */
-    Collisions collisions = {glm::vec3(eye_[0] - character_radius/2.0f, eye_[1] - 1.75f, 0.0f),  glm::vec3(eye_[0] + character_radius/2.0f, 0.0f, character_radius + character_radius)};
+    Collisions collisions = {glm::vec3(eye_[0] - character_width/2.0f, eye_[1] - character_height, 0.0f),  glm::vec3(eye_[0] + character_width/2.0f, 0.0f, character_width + character_width)};
 
 
 	bool captureWASDUPDOWN(int key, int action);
@@ -151,6 +156,8 @@ public:
 private:
 	void wrapEyePosition();
 	bool checkCollision(float x, float eye_y, float feet_y, float z, float d_x, float d_y, float d_z) const;
+	bool checkPointCollision(float x, float y, float z, const glm::dvec3& displacement) const;
+	bool checkBoundingBoxCollision(const glm::vec3& position, const glm::dvec3& displacement) const;
 	void applyMovement(float speed, const glm::vec3& direction);
 	void applyVelocity(const glm::vec3& vel);
 	CollisionCoordinates extractCoordinates(const glm::vec3& pred_eye, const glm::vec3& pred_displacement) const;
