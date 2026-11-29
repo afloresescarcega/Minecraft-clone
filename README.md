@@ -1,4 +1,7 @@
 # Minecraft
+
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=afloresescarcega_Minecraft-clone&metric=alert_status)](https://sonarcloud.io/project/overview?id=afloresescarcega_Minecraft-clone)
+
 # Dependencies for arm64 Mac
 
 Here is a list of dependencies that need to be installed to run this project on an arm64 Mac:
