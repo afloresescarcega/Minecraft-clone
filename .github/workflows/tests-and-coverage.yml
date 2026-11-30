@@ -100,12 +100,12 @@ jobs:
              '*/build_coverage/*' \
              '*/c++/*' \
              --output-file coverage_filtered.info \
-             --ignore-errors unused
+             --ignore-errors unused,inconsistent
 
         # Generate HTML report
         genhtml coverage_filtered.info \
                 --output-directory coverage_report \
-                --ignore-errors source
+                --ignore-errors source,inconsistent
 
         echo "Coverage report generated!"
         lcov --summary coverage_filtered.info
