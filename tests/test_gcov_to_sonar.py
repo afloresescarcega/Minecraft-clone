@@ -34,8 +34,8 @@ class CoverageMergeTest(unittest.TestCase):
         merged = {}
         report = (f'-:0:Source:{root}/src/debug_log.cc\n'
                   '2:10:file.open(path);\n'
-                  'branch 0 taken 2 (fallthrough)\n'
-                  'branch 1 taken 0 (throw)\n'
+                  'call 0 returned 2\nbranch 1 taken 2 (fallthrough)\n'
+                  'branch 2 taken 0 (throw)\n'
                   '2:11:if (file)\n'
                   'branch 0 taken 1 (fallthrough)\n'
                   'branch 1 taken 1\n')
@@ -43,10 +43,77 @@ class CoverageMergeTest(unittest.TestCase):
         document = coverage_tool.coverage_xml(merged)
         call = document.find('./file/lineToCover[@lineNumber="10"]')
         condition = document.find('./file/lineToCover[@lineNumber="11"]')
-        self.assertEqual(call.get('branchesToCover'), '1')
-        self.assertEqual(call.get('coveredBranches'), '1')
+        self.assertNotIn('branchesToCover', call.attrib)
+        self.assertNotIn('coveredBranches', call.attrib)
         self.assertEqual(condition.get('branchesToCover'), '2')
         self.assertEqual(condition.get('coveredBranches'), '2')
+
+    def test_multiple_throwing_calls_on_one_line_have_no_conditions(self):
+        root = Path.cwd().resolve()
+        merged = {}
+        report = (f'-:0:Source:{root}/src/debug_log.cc\n2:10:first(); second();\n'
+                  'call 0 returned 2\nbranch 1 taken 2 (fallthrough)\nbranch 2 taken 0 (throw)\n'
+                  'call 3 returned 2\nbranch 4 taken 2 (fallthrough)\nbranch 5 taken 0 (throw)\n')
+        coverage_tool.merge_report(report, root, merged)
+        line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
+        self.assertNotIn('branchesToCover', line.attrib)
+        self.assertEqual(line.get('covered'), 'true')
+
+    def test_real_condition_on_call_line_keeps_its_uncovered_outcome(self):
+        root = Path.cwd().resolve()
+        merged = {}
+        report = (f'-:0:Source:{root}/src/debug_log.cc\n2:10:if (ready) write();\n'
+                  'branch 0 taken 2 (fallthrough)\nbranch 1 taken 0\n'
+                  'call 2 returned 2\nbranch 3 taken 2 (fallthrough)\nbranch 4 taken 0 (throw)\n')
+        coverage_tool.merge_report(report, root, merged)
+        line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
+        self.assertEqual(line.get('branchesToCover'), '2')
+        self.assertEqual(line.get('coveredBranches'), '1')
+
+    def test_exception_pairs_stay_excluded_when_merging_executables(self):
+        root = Path.cwd().resolve()
+        source = f'-:0:Source:{root}/src/debug_log.cc\n'
+        uncovered = source + '#####:10:write();\nbranch 0 never executed\nbranch 1 never executed\n'
+        executed = source + '2:10:write();\nbranch 0 taken 2 (fallthrough)\nbranch 1 taken 0 (throw)\n'
+        for reports in [(uncovered, executed), (executed, uncovered)]:
+            merged = {}
+            for report in reports:
+                coverage_tool.merge_report(report, root, merged)
+            line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
+            self.assertNotIn('branchesToCover', line.attrib)
+            self.assertEqual(line.get('covered'), 'true')
+
+    def test_single_return_edge_is_not_a_condition(self):
+        root = Path.cwd().resolve()
+        merged = {}
+        coverage_tool.merge_report(f'-:0:Source:{root}/src/debug_log.cc\n2:10:write();\nbranch 0 taken 2 (fallthrough)\n', root, merged)
+        line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
+        self.assertNotIn('branchesToCover', line.attrib)
+        self.assertEqual(line.get('covered'), 'true')
+
+    def test_throw_edge_before_its_return_partner_is_also_removed(self):
+        root = Path.cwd().resolve()
+        merged = {}
+        report = (f'-:0:Source:{root}/src/debug_log.cc\n2:10:write();\n'
+                  'branch 0 taken 0 (throw)\nbranch 1 taken 2 (fallthrough)\n')
+        coverage_tool.merge_report(report, root, merged)
+        line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
+        self.assertNotIn('branchesToCover', line.attrib)
+
+    def test_gcc_constructor_variants_merge_before_removing_exception_pairs(self):
+        root = Path.cwd().resolve()
+        merged = {}
+        report = (f'-:0:Source:{root}/src/debug_log.cc\n'
+                  '2:11:if (file_) {\ncall 0 returned 2\n'
+                  'branch 1 taken 2 (fallthrough)\nbranch 2 taken 0 (throw)\n'
+                  'branch 3 taken 1 (fallthrough)\nbranch 4 taken 1\n'
+                  '#####:11:if (file_) {\ncall 0 never executed\n'
+                  'branch 1 never executed (fallthrough)\nbranch 2 never executed (throw)\n'
+                  'branch 3 never executed (fallthrough)\nbranch 4 never executed\n')
+        coverage_tool.merge_report(report, root, merged)
+        line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
+        self.assertEqual(line.get('branchesToCover'), '2')
+        self.assertEqual(line.get('coveredBranches'), '2')
 
     def test_external_headers_are_omitted(self):
         merged = {}

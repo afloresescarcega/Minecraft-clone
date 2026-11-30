@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 def merge_report(text, root, coverage):
     source = None
     line_number = 0
+    report_branches = {}
     for record in text.splitlines():
         if ':Source:' in record:
             candidate = Path(record.split(':Source:', 1)[1]).resolve()
@@ -25,25 +26,44 @@ def merge_report(text, root, coverage):
             line_number = int(fields[1])
             count = fields[0].strip().rstrip('*')
             if source is not None and line_number > 0 and count != '-':
-                line = coverage.setdefault(source, {}).setdefault(line_number, [False, {}])
+                line = coverage.setdefault(source, {}).setdefault(line_number, [False, {}, set()])
                 line[0] |= count.isdigit() and int(count) > 0
             continue
         branch = re.match(r'\s*branch\s+(\d+)\s+(?:taken\s+(\d+)|never executed)', record)
-        # GCC marks compiler-generated exception-handling edges explicitly.
-        # Keep genuine source branches, including never-executed error paths.
-        if source is not None and branch and '(throw)' not in record and line_number in coverage.get(source, {}):
-            branches = coverage[source][line_number][1]
+        if source is not None and branch and line_number in coverage.get(source, {}):
+            records = report_branches.setdefault((source, line_number), {})
             key = int(branch[1])
-            branches[key] = branches.get(key, False) or int(branch[2] or 0) > 0
+            previous = records.get(key, (False, False, False))
+            current = (int(branch[2] or 0) > 0, '(throw)' in record, '(fallthrough)' in record)
+            records[key] = tuple(old or new for old, new in zip(previous, current))
+
+    for (source, number), records in report_branches.items():
+        _, branches, excluded = coverage[source][number]
+        for key, (_, throws, _) in records.items():
+            if throws:
+                excluded.add(key)
+                # Call records also consume gcov IDs, so paired branch IDs
+                # are adjacent but do not necessarily start on an even number.
+                for partner in (key - 1, key + 1):
+                    if partner in records and records[partner][2]:
+                        excluded.add(partner)
+                        break
+        # Preserve exclusions across executable reports, including reports where
+        # an unexecuted call has no throw/fallthrough annotations.
+        for key in excluded:
+            branches.pop(key, None)
+        for key, (covered, _, _) in records.items():
+            if key not in excluded:
+                branches[key] = branches.get(key, False) or covered
 
 
 def coverage_xml(coverage):
     document = ET.Element('coverage', version='1')
     for source, lines in sorted(coverage.items()):
         file_node = ET.SubElement(document, 'file', path=source)
-        for number, (covered, branches) in sorted(lines.items()):
+        for number, (covered, branches, _) in sorted(lines.items()):
             attributes = {'lineNumber': str(number), 'covered': str(covered).lower()}
-            if branches:
+            if len(branches) > 1:
                 attributes.update(branchesToCover=str(len(branches)), coveredBranches=str(sum(branches.values())))
             ET.SubElement(file_node, 'lineToCover', **attributes)
     return document
