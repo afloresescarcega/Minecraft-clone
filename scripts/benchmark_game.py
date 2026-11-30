@@ -68,7 +68,7 @@ def main():
     result = {'baseline': [], 'improved': []}
     reference = None
     framebuffer = None
-    pose_keys = ('eye_x', 'eye_y', 'eye_z', 'travel_x', 'travel_z', 'terrain_triangles')
+    pose_keys = ('eye_x', 'eye_y', 'eye_z', 'travel_x', 'travel_z')
     for run in range(1, args.runs + 1):
         for side, executable in [('baseline', args.baseline), ('improved', args.improved)]:
             path = args.output / f'{side}-{run}.csv'
@@ -87,7 +87,8 @@ def main():
             elif dimensions != framebuffer:
                 raise RuntimeError(f'{path}: framebuffer dimensions differ between runs')
             rows = read_run(path)
-            poses = [tuple(r[key] for key in pose_keys) for r in rows]
+            poses = [tuple(r[key] for key in pose_keys) +
+                     (r.get('terrain_total_triangles', r['terrain_triangles']),) for r in rows]
             if reference is None:
                 reference = poses
             elif poses != reference:

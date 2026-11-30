@@ -76,6 +76,27 @@ const char* bone_fragment_shader =
 
 namespace {
 
+std::size_t prepare_terrain_draws(const std::vector<MeshBatch>& batches,
+                                  std::vector<GLint>& firsts, std::vector<GLsizei>& counts)
+{
+    firsts.clear();
+    counts.clear();
+    std::size_t triangles = 0;
+    for (const auto& batch : batches) {
+        const auto first = static_cast<GLint>(batch.first_triangle * 3);
+        const auto count = static_cast<GLsizei>(batch.triangle_count * 3);
+        // Adjacent visible cubes can share a draw without adding geometry.
+        if (!firsts.empty() && firsts.back() + counts.back() == first) {
+            counts.back() += count;
+        } else {
+            firsts.push_back(first);
+            counts.push_back(count);
+        }
+        triangles += batch.triangle_count;
+    }
+    return triangles;
+}
+
 #ifndef _WIN32
 volatile std::sig_atomic_t& screenshotSignalFlag()
 {
@@ -130,7 +151,7 @@ int main(int argc, char* argv[])
     PerformanceRun benchmark(argc, argv);
 	if (cli_options.show_help) {
 		std::cout << "Usage: " << argv[0]
-		          << " [--no-debug-overlay] [--no-debug-log] [--screenshot-dir DIR] [--free-cursor] [--benchmark CSV] [--profile-render]\n";
+		          << " [--no-debug-overlay] [--no-debug-log] [--screenshot-dir DIR] [--free-cursor] [--benchmark CSV] [--profile-render] [--culling-route]\n";
 		return EXIT_SUCCESS;
 	}
 
@@ -163,6 +184,10 @@ int main(int argc, char* argv[])
     std::vector<glm::vec4> floor_render_vertices;
     std::vector<glm::vec3> floor_render_normals;
     create_flat_shaded_mesh(floor_vertices, floor_faces, floor_render_vertices, floor_render_normals);
+    std::vector<MeshBatch> visible_terrain_batches;
+    std::vector<GLint> terrain_draw_firsts;
+    std::vector<GLsizei> terrain_draw_counts;
+    std::size_t visible_terrain_triangles = 0;
 
     std::vector<glm::vec4> cloud_vertices;
 	std::vector<glm::uvec3> cloud_faces;
@@ -237,7 +262,7 @@ int main(int argc, char* argv[])
 
     
 
-    std::vector<CloudBatch> visible_cloud_batches;
+    std::vector<MeshBatch> visible_cloud_batches;
     std::vector<GLsizei> cloud_draw_counts;
     std::vector<const void*> cloud_draw_offsets;
     std::size_t visible_cloud_triangles = 0;
@@ -336,9 +361,13 @@ int main(int argc, char* argv[])
             floor_pass.updateVBO(1, floor_render_normals.data(), floor_render_normals.size());
         }
 		if (draw_floor) {
+			cull_mesh_batches(terrain.batches(), *mats.projection * *mats.view, visible_terrain_batches);
+            visible_terrain_triangles = prepare_terrain_draws(
+                visible_terrain_batches, terrain_draw_firsts, terrain_draw_counts);
 			floor_pass.setup();
 			// Draw our triangles.
-			CHECK_GL_ERROR(glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(floor_render_vertices.size())));
+			CHECK_GL_ERROR(glMultiDrawArrays(GL_TRIANGLES, terrain_draw_firsts.data(), terrain_draw_counts.data(),
+                                            static_cast<GLsizei>(terrain_draw_counts.size())));
 		}
 
         if (benchmark.profile()) glFinish();
@@ -353,7 +382,7 @@ int main(int argc, char* argv[])
         // Keep opaque depth testing, but never let translucent clouds occlude each other.
         CHECK_GL_ERROR(glDepthMask(GL_FALSE));
         const auto cull_start = std::chrono::steady_clock::now();
-        cull_cloud_batches(cloud_batches, *mats.projection * *mats.view *
+        cull_mesh_batches(cloud_batches, *mats.projection * *mats.view *
             glm::translate(glm::mat4(1), -gui.getWorldOrigin()), visible_cloud_batches);
         cloud_draw_counts.clear();
         cloud_draw_offsets.clear();
@@ -380,7 +409,7 @@ int main(int argc, char* argv[])
             {!gui.feet_above_ground && jump_tracker.readout().state != JumpReadout::State::Airborne,
              gui.getGroundHeight(), gui.y_velocity, jump_tracker.readout()},
             {gui.last_key_name, gui.last_move_blocked, gui.blocked_move_count},
-            {draw_floor, draw_floor ? floor_faces.size() : 0, floor_faces.size(),
+            {draw_floor, draw_floor ? visible_terrain_triangles : 0, floor_faces.size(),
              visible_cloud_triangles, satelite_faces.size(), sun_active, time_diff, time,
              gl_error_count, static_cast<unsigned int>(last_gl_error),
              terrain.fingerprint(), cloud_faces.size()},

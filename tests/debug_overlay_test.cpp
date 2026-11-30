@@ -186,6 +186,10 @@ TEST(DebugWarningsTest, HealthyReadoutProducesNoWarnings)
     startup.frame.frame_count = 1;
     startup.frame.frame_ms = 250.0;
     EXPECT_TRUE(evaluateDebugWarnings(startup).empty());
+
+    DebugReadout sky = makeHealthyReadout();
+    sky.scene.terrain_triangles = 0;
+    EXPECT_TRUE(evaluateDebugWarnings(sky).empty());
 }
 
 TEST(DebugWarningsTest, SurfacesAllAnomalyConditions)

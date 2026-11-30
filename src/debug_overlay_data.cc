@@ -388,7 +388,7 @@ std::vector<std::string> evaluateDebugWarnings(const DebugReadout& readout)
         readout.scene.terrain_triangles > readout.scene.terrain_ebo_capacity) {
         warnings.emplace_back("EBO_OVERFLOW");
     }
-    if (readout.scene.draw_floor && readout.scene.terrain_triangles == 0) {
+    if (readout.scene.draw_floor && readout.scene.terrain_ebo_capacity == 0) {
         warnings.emplace_back("ZERO_TERRAIN");
     }
     if (readout.frame.frame_count > 1 && readout.frame.frame_ms > kStallThresholdMs) {
@@ -481,7 +481,7 @@ std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readou
     appendLine(lines, buf.data(), DebugLineTone::Normal);
 
     appendLine(lines, "BUILD WORLD-MESH-V4 " __DATE__ " " __TIME__, DebugLineTone::Muted);
-    std::snprintf(buf.data(), buf.size(), "MESH %016llX  CLOUDS FRUSTUM",
+    std::snprintf(buf.data(), buf.size(), "MESH %016llX  TERRAIN/CLOUDS FRUSTUM",
                   static_cast<unsigned long long>(readout.scene.terrain_fingerprint));
     appendLine(lines, buf.data(), DebugLineTone::Normal);
     appendLine(lines, "WORLD X/Z 0..100 Y 0..50 | NEAR .1 FAR 1000", DebugLineTone::Muted);
