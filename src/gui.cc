@@ -133,8 +133,10 @@ void GUI::updateMatrices()
 	// Compute our view, and projection matrices.
 	if (fps_mode_)
 		center_ = eye_ + camera_distance_ * look_;
-	else
+	else {
 		eye_ = center_ - camera_distance_ * look_;
+		wrapOrbitCamera();
+	}
 
 	view_matrix_ = glm::lookAt(eye_, center_, up_);
 	light_position_ = glm::vec4(eye_, 1.0f);
@@ -169,10 +171,24 @@ void GUI::wrapEyePosition()
     }
 }
 
+// The orbit camera carries the terrain window with it, like the walking player does,
+// so it never looks out over ungenerated land. Terrain is generated in world space,
+// so shifting by whole cells leaves the visible world unchanged.
+void GUI::wrapOrbitCamera()
+{
+    for (int axis : {0, 2}) {
+        const float shift = kTileLen * std::floor((eye_[axis] - 45.0f) / kTileLen);
+        eye_[axis] -= shift;
+        center_[axis] -= shift;
+        world_origin_[axis] += shift;
+    }
+}
+
 bool GUI::blockedAt(const glm::vec3& eye) const
 {
-    const glm::vec3 lower = eye + world_origin_ - glm::vec3(character_radius / 2, kPlayerEyeHeight, character_radius / 2);
-    const glm::vec3 upper = eye + world_origin_ + glm::vec3(character_radius / 2, 0, character_radius / 2);
+    const glm::vec3 lower = eye + world_origin_ - glm::vec3(kPlayerWidth / 2, kPlayerEyeHeight, kPlayerWidth / 2);
+    const glm::vec3 upper = eye + world_origin_ +
+        glm::vec3(kPlayerWidth / 2, kPlayerHeight - kPlayerEyeHeight, kPlayerWidth / 2);
     const auto first = glm::ivec3(glm::floor((lower + glm::vec3(.0001f)) / kTileLen));
     const auto last = glm::ivec3(glm::floor((upper - glm::vec3(.0001f)) / kTileLen));
     for (int x = first.x; x <= last.x; ++x)
@@ -196,9 +212,11 @@ void GUI::toggleCameraMode()
     y_velocity = 0;
     if (fps_mode_) {
         player_eye_ = eye_;
+        player_origin_ = world_origin_;
         center_ = eye_ + camera_distance_ * look_;
     } else {
         eye_ = player_eye_;
+        world_origin_ = player_origin_;
         center_ = eye_ + camera_distance_ * look_;
     }
     fps_mode_ = !fps_mode_;
@@ -208,8 +226,8 @@ float GUI::getGroundHeight() const
 {
     float ground = kTileLen;
     const auto position = eye_ + world_origin_;
-    for (float dx : {-character_radius / 2, character_radius / 2}) {
-        for (float dz : {-character_radius / 2, character_radius / 2}) {
+    for (float dx : {-kPlayerWidth / 2, kPlayerWidth / 2}) {
+        for (float dz : {-kPlayerWidth / 2, kPlayerWidth / 2}) {
             glm::vec3 cell = kTileLen * glm::floor((position + glm::vec3(dx, 0, dz)) / kTileLen);
             for (cell.y = 45; cell.y >= 0; cell.y -= kTileLen) {
                 if (cell.y + kTileLen <= eye_.y - kPlayerEyeHeight + .001f && terrain_cell_solid(cell, pn)) {
@@ -300,8 +318,11 @@ void GUI::update(double seconds)
             y_velocity = 0;
             moveVertical(kMoveSpeed * dt * static_cast<float>(held_[4] - held_[5]));
         } else {
-            const float distance = y_velocity * dt - .5f * kGravity * dt * dt;
-            y_velocity -= kGravity * dt;
+            // Exact solution of dv/dt = -g - k v over dt, so the arc is frame-rate independent.
+            constexpr float terminal = kGravity / kAirDrag;
+            const float decay = std::exp(-kAirDrag * dt);
+            const float distance = (y_velocity + terminal) / kAirDrag * (1 - decay) - terminal * dt;
+            y_velocity = (y_velocity + terminal) * decay - terminal;
             moveVertical(distance);
         }
     }

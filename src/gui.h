@@ -103,7 +103,6 @@ public:
 	float aspect_;
     float yaw = 0.0f;
     float pitch = 0.0f;
-    float character_radius = .5f;
 
 	
 	glm::vec3 up_ = glm::vec3(0.0f, 1.0f, 0.0f);
@@ -124,6 +123,7 @@ public:
 	bool play_ = false;
 private:
     void wrapEyePosition();
+    void wrapOrbitCamera();
     bool blockedAt(const glm::vec3& eye) const;
     void applyMovement(const glm::vec3& movement);
     void moveVertical(float distance);
@@ -132,6 +132,7 @@ private:
     bool mouse_initialized_ = false;
     glm::vec3 world_origin_{0};
     glm::vec3 player_eye_{0};
+    glm::vec3 player_origin_{0};
     double play_time_ = 0;
 };
 

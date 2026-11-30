@@ -14,8 +14,9 @@ Run from the repo root using `.cursor/skills/verify-minecraft/scripts/verify-min
 ```sh
 ctl=.cursor/skills/verify-minecraft/scripts/verify-minecraft
 
-# 1. Fast unit-test baseline
+# 1. Fast unit-test baseline, and confirm real input can reach the game (macOS)
 "$ctl" test
+"$ctl" input-check
 
 # 2. Create an isolated run directory and launch the app (incremental Release build)
 run=$("$ctl" new)
@@ -31,6 +32,11 @@ run=$("$ctl" new)
 
 # 5. Run the required movement and scene pass below using live keyboard/mouse input.
 # Capture labeled frames before, during, and after each action.
+"$ctl" input "$run" mouse 0 60          # look 12 degrees down
+"$ctl" input "$run" hold w 1.0          # walk forward for one second
+"$ctl" capture "$run" fwd-after
+"$ctl" input "$run" tap space           # jump
+"$ctl" input "$run" tap esc             # clean exit when finished (expect code 0)
 
 # 6. Always stop and retain logs/screenshots in $run/evidence/
 "$ctl" stop "$run"
@@ -42,10 +48,31 @@ run=$("$ctl" new)
 
 ## Driving Interactive Controls
 
-Use whatever GUI/desktop tool is available in your runtime (or manual input when assisted):
+### Built-in input driver (preferred on macOS)
+
+`"$ctl" input RUN_DIR ...` posts real CoreGraphics HID events, so the game receives them exactly like a physical keyboard and mouse (GLFW key callbacks, raw mouse deltas while the cursor is captured). It compiles `scripts/input-driver.swift` on first use (needs `swiftc` from Xcode Command Line Tools), focuses the game window before every action, and fails loudly if the window cannot be focused.
+
+| Command | Effect |
+| --- | --- |
+| `input RUN hold KEY SECONDS` | Hold a key. Movement is time-based (`kMoveSpeed` units/s), so hold duration sets distance. |
+| `input RUN tap KEY` | Press and release (`space` jump, `c` camera mode, `f4` overlay detail, `esc` quit). |
+| `input RUN mouse DX DY [STEPS]` | Relative motion in points: `+DX` turns right, `+DY` looks down. 5 points = 1 degree, so `mouse 450 0` is a 90 degree turn. |
+
+Keys: `w a s d c j space up down left right esc f3 f4`. Each call returns after a short settle, so a following `capture` sees its effect. Do not touch the physical mouse/keyboard while the game is focused during a pass, or your input mixes with the driver's.
+
+**Making it available to an agent.** macOS silently drops synthetic input unless the *app hosting the agent's shell* is trusted; this is a one-time human step:
+
+1. Run `"$ctl" input-check`. `input: trusted` means you are ready. Otherwise it prints the host app to enable (for example `T3 Code (Nightly).app`, `Terminal.app`, `iTerm.app`, or `Cursor.app`).
+2. In **System Settings > Privacy & Security > Accessibility** (called **Device Control and Data Access** on newer macOS), enable that app, using **+** to add it from `/Applications` if missing.
+3. Quit and reopen that app (Cmd+Q). macOS reads the grant only at launch, so an agent session started earlier keeps failing until restarted.
+4. Re-run `"$ctl" input-check`.
+
+The grant belongs to the host app, not to this repo, so every agent launched from that app inherits it. If `input-check` fails and nobody can grant access, report the movement and scene pass as unverified.
+
+### Other input tools
 
 - **macOS computer-use tools** (e.g., `cua.getApp` if present): bind the `App:` bundle path printed by `start` (`$run/Minecraft Verification.app`). Use `capture` or native screenshots to inspect the OpenGL canvas; the accessibility tree only exposes window chrome.
-- **Shell-only agents** (no GUI input tool): run `test`, `start --debug-overlay --debug-log`, `status`, `toggle-overlay`, and `capture` to verify compilation, GPU context creation, window presentation, shader compilation, frame loop health, debug overlay rendering, and sky progression over time. Report the movement and scene pass as unverified if you had no GUI input driver; stationary captures and unit tests do not satisfy it.
+- **Shell-only agents without input access** (`input-check` fails): run `test`, `start --debug-overlay --debug-log`, `status`, `toggle-overlay`, and `capture` to verify compilation, GPU context creation, window presentation, shader compilation, frame loop health, debug overlay rendering, and sky progression over time. Report the movement and scene pass as unverified if you had no GUI input driver; stationary captures and unit tests do not satisfy it.
 
 ## Verification Checklist
 
@@ -82,7 +109,9 @@ Keep these pre-existing behaviors in mind so you do not misdiagnose them (or so 
 - **Terrain and cloud visibility**: terrain is generated in world coordinates and rebuilt only when the player's 5-unit world cell changes (`TerrainMeshCache`). Clouds are fixed in world space and culled with the current view/projection matrix. A sky-only upward view can be valid; missing terrain while looking at known ground is a failure, even if telemetry says `STATUS: OK`.
 - **Toroidal `EYE X/Z`**: `GUI::wrapEyePosition` keeps local `EYE X/Z` within `[45, 50)` and shifts the world origin by whole cells. Always use `TRVL` to measure horizontal travel across cell edges.
 - **Time-based movement**: held keys move at `kMoveSpeed` units/second; gravity, jumps, and the sky cycle (`kSkyHalfCycleSeconds` per day or night) use elapsed time, not frame count or key repeat. Equal hold durations in opposite directions should return to the same `TRVL` unless `BLOCKED`.
-- **Mode transitions**: `C` toggles on press only. `ORBIT` moves only the camera (`TRVL` and terrain stay fixed); returning to `FPS` restores the player's saved eye position. `Up`/`Down` (and `Space` in orbit) move vertically.
+- **Player body**: Minecraft proportions with 5-unit blocks: 1.8 blocks tall (`kPlayerHeight` 9), eyes at 1.62 blocks (`kPlayerEyeHeight` 8.1, so standing `EYE Y` = ground + 8.1), 0.6 blocks wide (`kPlayerWidth` 3). Collision covers feet to head: a one-block step stops you even though you can see over it, and a two-block gap fits you. Jumps peak at 1.25 blocks (6.25 units), enough to clear a one-block step while walking; there is no automatic step-up.
+- **Gravity**: fitted to Minecraft's 20 Hz tick physics (`kGravity`, `kAirDrag`, `kJumpSpeed`): a jump reaches its apex in 0.30 s and lands in about 0.6 s; a 10-block fall takes about 0.9 s; falls cap at 78.4 blocks/s. A capture taken right after `input ... tap space` usually shows `AIR` near the apex, and `LAND` should follow within a second.
+- **Mode transitions**: `C` toggles on press only. `ORBIT` moves only the camera (`TRVL` stays fixed). The terrain window travels with the orbit camera in whole cells, like the walking player, so the camera never leaves generated land and local `EYE X/Z` stays in `[45, 50)`; the world itself does not move. Returning to `FPS` restores the player's saved eye position and world origin. `Up`/`Down` (and `Space` in orbit) move vertically.
 - **macOS `F3` shortcut**: physical `F3` may invoke Mission Control unless `Fn+F3` is pressed; use `--debug-overlay` or `toggle-overlay` when verifying via CLI.
 
 ## Evidence & Cleanup

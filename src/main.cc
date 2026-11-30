@@ -140,9 +140,8 @@ int main(int argc, char* argv[])
     glfwSetInputMode(window, GLFW_CURSOR, cli_options.free_cursor ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
 
 	GUI gui(window, pn);
-    double cursor_x, cursor_y;
-    glfwGetCursorPos(window, &cursor_x, &cursor_y);
-    gui.mousePosCallback(cursor_x, cursor_y);
+    // The first motion event sets the mouse baseline. With a disabled cursor, GLFW folds
+    // its recentering warp into that event, so it must not be treated as a look delta.
 
 	gui.debug_overlay_visible = cli_options.debug_overlay;
 	GLuint floor_vao;
