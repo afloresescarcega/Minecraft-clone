@@ -1,5 +1,4 @@
 #include "jpegio.h"
-#include <vector>
 #include <jpeglib.h>
 #include <stdio.h>
 
@@ -43,50 +42,6 @@ bool SaveJPEG(const std::string& filename,
 	fclose(outfile);
 
 	jpeg_destroy_compress(&cinfo);
-	return true;
-}
-
-bool LoadJPEG(const std::string& file_name, Image* image)
-{
-	FILE* file = fopen(file_name.c_str(), "rb");
-	struct jpeg_decompress_struct info;
-	struct jpeg_error_mgr err;
-
-	info.err = jpeg_std_error(&err);
-	jpeg_create_decompress(&info);
-
-	if (file == NULL)
-		return false;
-
-	jpeg_stdio_src(&info, file);
-	jpeg_read_header(&info, (boolean)true);
-	jpeg_start_decompress(&info);
-
-	image->width = info.output_width;
-	image->height = info.output_height;
-
-	int channels = info.num_components;
-	long size = image->width * image->height * 3;
-
-	image->bytes.resize(size);
-
-	int a = (channels > 2 ? 1 : 0);
-	int b = (channels > 2 ? 2 : 0);
-	std::vector<unsigned char> scan_line(image->width * channels, 0);
-	unsigned char* p1 = &scan_line[0];
-	unsigned char** p2 = &p1;
-	unsigned char* out_scan_line = image->bytes.data();
-	while (info.output_scanline < info.output_height) {
-		jpeg_read_scanlines(&info, p2, 1);
-		for (int i = 0; i < image->width; ++i) {
-			out_scan_line[3 * i] = scan_line[channels * i];
-			out_scan_line[3 * i + 1] = scan_line[channels * i + a];
-			out_scan_line[3 * i + 2] = scan_line[channels * i + b];
-		}
-		out_scan_line += image->width * 3;
-	}
-	jpeg_finish_decompress(&info);
-	fclose(file);
 	return true;
 }
 

@@ -35,7 +35,6 @@ public:
 
 	glm::vec3 getCenter() const { return center_; }
 	const glm::vec3& getCamera() const { return eye_; }
-	bool isTransparent() const { return transparent_; }
 	float getCurrentPlayTime() const;
 
     const glm::vec3 getEyePos() const {
@@ -68,7 +67,6 @@ public:
 	const char* last_key_name = "-";
 	bool last_move_blocked = false;
 	std::size_t blocked_move_count = 0;
-	bool transparent_ = false;
 	float last_x_ = 0.0f, last_y_ = 0.0f, current_x_ = 0.0f, current_y_ = 0.0f;
 	float camera_distance_ = 30.0;
 	float zoom_speed_ = 0.5f;

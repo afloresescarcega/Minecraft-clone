@@ -1,14 +1,9 @@
 #include "gui.h"
 #include "config.h"
 #include "procedure_geometry.h"
-#include <jpegio.h>
-#include <iostream>
 #include <algorithm>
-#include <debuggl.h>
-#include <glm/gtc/matrix_access.hpp>
+#include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtx/transform.hpp>
-#include <math.h> // fmod
 
 
 

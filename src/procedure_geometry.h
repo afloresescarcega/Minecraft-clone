@@ -44,12 +44,6 @@ void create_flat_shaded_mesh(const std::vector<glm::vec4>& vertices,
                              std::vector<glm::vec4>& positions,
                              std::vector<glm::vec3>& normals);
 
-struct LineMesh {
-	std::vector<glm::vec4> vertices;
-	std::vector<glm::uvec2> indices;
-};
-
-
 using FrustumPlanes = std::array<glm::vec4, 6>;
 FrustumPlanes extract_frustum_planes(const glm::mat4& clip_from_world);
 bool intersects_frustum(const FrustumPlanes& planes, const glm::vec3& minimum, const glm::vec3& maximum);

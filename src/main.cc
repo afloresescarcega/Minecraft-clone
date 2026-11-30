@@ -9,46 +9,28 @@
 #include "performance_run.h"
 #include "terrain_noise.h"
 
-#include <algorithm>// clamp
+#include <algorithm>
+#include <chrono>
 #include <csignal>
-#include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include <glm/gtx/component_wise.hpp>
-#include <glm/gtx/rotate_vector.hpp>
-#include <glm/gtx/string_cast.hpp>
-#include <glm/gtx/io.hpp>
 #include <debuggl.h>
-
 #include "PerlinNoise.hpp"
-#include <chrono> // for gravity 
 
 PerlinNoise *pn = new PerlinNoise(3000);
 
 int window_width = 800, window_height = 600;
 const std::string window_title = "Minecraft";
 
-const char* vertex_shader =
-#include "shaders/default.vert"
-;
 const char* satelite_vertex_shader =
 #include "shaders/satelite.vert"
 ;
-const char* blending_shader =
-#include "shaders/blending.vert"
+const char* satelite_fragment_shader =
+#include "shaders/satelite.frag"
 ;
-
-const char* geometry_shader =
-#include "shaders/default.geom"
-;
-
-const char* fragment_shader =
-#include "shaders/default.frag"
-;
-
 const char* floor_vertex_shader =
 #include "shaders/floor.vert"
 ;
@@ -58,21 +40,9 @@ const char* floor_fragment_shader =
 const char* cloud_vertex_shader =
 #include "shaders/cloud.vert"
 ;
-const char* cloud_fragment_shader = 
+const char* cloud_fragment_shader =
 #include "shaders/cloud.frag"
 ;
-const char* satelite_fragment_shader = 
-#include "shaders/satelite.frag"
-;
-const char* bone_vertex_shader =
-#include "shaders/bone.vert"
-;
-
-const char* bone_fragment_shader =
-#include "shaders/bone.frag"
-;
-
-// FIXME: Add more shaders here.
 
 namespace {
 
@@ -199,50 +169,18 @@ int main(int argc, char* argv[])
 
 
 	glm::vec4 light_position = glm::vec4(0.0f, 100.0f, 0.0f, 1.0f);
-    glm::vec3 world_displace_copy = glm::vec3(0.0f, 0.0f, 0.0f);
+    glm::vec3 world_displace_copy = gui.getWorldOrigin();
     float time = 0;
-	MatrixPointers mats; // Define MatrixPointers here for lambda to capture
+	MatrixPointers mats;
 
-	// FIXME: add more lambdas for data_source if you want to use RenderPass.
-	//        Otherwise, do whatever you like here
-	std::function<const glm::mat4*()> model_data = [&mats]() {
-		return mats.model;
-	};
-	std::function<glm::mat4()> view_data = [&mats]() { return *mats.view; };
-	std::function<glm::mat4()> proj_data = [&mats]() { return *mats.projection; };
-	std::function<glm::mat4()> identity_mat = [](){ return glm::mat4(1.0f); };
-	std::function<glm::vec3()> cam_data = [&gui](){ return gui.getCamera(); };
-	std::function<glm::vec4()> lp_data = [&light_position]() { return light_position; };
-    std::function<glm::vec3()> world_dis_data = [&world_displace_copy]() {return world_displace_copy; };
-    std::function<float()> time_data = [&time]() {return time; };
-
-	auto std_model = std::make_shared<ShaderUniform<const glm::mat4*>>("model", model_data);
-	auto floor_model = make_uniform("model", identity_mat);
-	auto std_view = make_uniform("view", view_data);
-	auto std_camera = make_uniform("camera_position", cam_data);
-	auto std_proj = make_uniform("projection", proj_data);
-	auto std_light = make_uniform("light_position", lp_data);
-    auto std_world_dis = make_uniform("world_displacement", world_dis_data);
-    auto std_time = make_uniform("time", time_data);
-
-	std::function<float()> alpha_data = [&gui]() {
-		static const float transparet = 0.5; // Alpha constant goes here
-		static const float non_transparet = 1.0;
-		if (gui.isTransparent())
-			return transparet;
-		else
-			return non_transparet;
-	};
-	auto object_alpha = make_uniform("alpha", alpha_data);
-
-	float aspect = 0.0f;
-	// std::cout << "center = " << mesh.getCenter() << "\n";
+	auto floor_model = make_uniform<glm::mat4>("model", []() { return glm::mat4(1.0f); });
+	auto std_view = make_uniform<glm::mat4>("view", [&mats]() { return *mats.view; });
+	auto std_proj = make_uniform<glm::mat4>("projection", [&mats]() { return *mats.projection; });
+	auto std_light = make_uniform<glm::vec4>("light_position", [&light_position]() { return light_position; });
+    auto std_world_dis = make_uniform<glm::vec3>("world_displacement", [&world_displace_copy]() { return world_displace_copy; });
+    auto std_time = make_uniform<float>("time", [&time]() { return time; });
 
 	bool draw_floor = true;
-	bool draw_cylinder = true;
-
-    // Then draw floor.
-    world_displace_copy = gui.getWorldOrigin();
 
     // Floor render pass
 
@@ -251,8 +189,8 @@ int main(int argc, char* argv[])
     const auto terrain_noise = make_texture("noise_permutation", []() { return 0u; }, 0,
                                            [terrain_noise_texture]() { return terrain_noise_texture; });
     RenderDataInput floor_pass_input;
-    floor_pass_input.assign(0, "vertex_position", floor_render_vertices.data(), floor_render_vertices.size(), 4, GL_FLOAT);
-    floor_pass_input.assign(1, "normal", floor_render_normals.data(), floor_render_normals.size(), 3, GL_FLOAT);
+    floor_pass_input.assign(0, "vertex_position", floatBufferData(floor_render_vertices), floor_render_vertices.size(), 4, GL_FLOAT);
+    floor_pass_input.assign(1, "normal", floatBufferData(floor_render_normals), floor_render_normals.size(), 3, GL_FLOAT);
     RenderPass floor_pass(floor_vao,
             floor_pass_input,
             { floor_vertex_shader, nullptr, floor_fragment_shader},
@@ -277,7 +215,7 @@ int main(int argc, char* argv[])
     cloud_draw_counts.reserve(cloud_batches.size());
     cloud_draw_offsets.reserve(cloud_batches.size());
     RenderDataInput clouds_pass_input;
-    clouds_pass_input.assign(0, "vertex_position", cloud_vertices.data(), cloud_vertices.size(), 4, GL_FLOAT);
+    clouds_pass_input.assign(0, "vertex_position", floatBufferData(cloud_vertices), cloud_vertices.size(), 4, GL_FLOAT);
     clouds_pass_input.assignIndex(cloud_faces.data(), cloud_faces.size(), 3);
     RenderPass clouds_pass(-1,
             clouds_pass_input,
@@ -289,12 +227,12 @@ int main(int argc, char* argv[])
     // sun/moon render pass
     create_satelite(satelite_vertices, satelite_faces);
     RenderDataInput satelite_pass_input;
-    satelite_pass_input.assign(0, "vertex_position", satelite_vertices.data(), satelite_vertices.size(), 4, GL_FLOAT);
+    satelite_pass_input.assign(0, "vertex_position", floatBufferData(satelite_vertices), satelite_vertices.size(), 4, GL_FLOAT);
     satelite_pass_input.assignIndex(satelite_faces.data(), satelite_faces.size(), 3);
     RenderPass satelite_pass(-1,
             satelite_pass_input,
-            { satelite_vertex_shader, geometry_shader, satelite_fragment_shader},
-            { floor_model, std_view, std_proj, std_light, std_world_dis, std_time },
+            { satelite_vertex_shader, nullptr, satelite_fragment_shader},
+            { floor_model, std_view, std_proj, std_time },
             { "fragment_color" }
             );
 
@@ -357,8 +295,8 @@ int main(int argc, char* argv[])
         world_displace_copy = gui.getWorldOrigin();
         if (terrain.update(world_displace_copy)) {
             create_flat_shaded_mesh(floor_vertices, floor_faces, floor_render_vertices, floor_render_normals);
-            floor_pass.updateVBO(0, floor_render_vertices.data(), floor_render_vertices.size());
-            floor_pass.updateVBO(1, floor_render_normals.data(), floor_render_normals.size());
+            floor_pass.updateVBO(0, floatBufferData(floor_render_vertices), floor_render_vertices.size());
+            floor_pass.updateVBO(1, floatBufferData(floor_render_normals), floor_render_normals.size());
         }
 		if (draw_floor) {
 			cull_mesh_batches(terrain.batches(), *mats.projection * *mats.view, visible_terrain_batches);
