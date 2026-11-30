@@ -721,7 +721,7 @@ TEST_F(GUITest, TerrainBaseHasNoHolesWhenLookingAcrossPlatformEdge) {
         gui.look_ = glm::normalize(look);
         std::vector<glm::vec4> vertices;
         std::vector<glm::uvec3> faces;
-        create_floor(vertices, faces, glm::vec3(0), pn, gui);
+        create_floor(vertices, faces, glm::vec3(0), pn);
         int base_top_triangles = 0;
         for (const auto face : faces) {
             const auto a = vertices[face.x], b = vertices[face.y], c = vertices[face.z];
@@ -739,10 +739,10 @@ TEST_F(GUITest, LookingUpAndDownDoesNotRemoveWorldGeometry) {
     std::vector<glm::vec4> reference_vertices, vertices;
     std::vector<glm::uvec3> reference_faces, faces;
     const glm::vec3 displacement(0);
-    create_floor(reference_vertices, reference_faces, displacement, pn, gui);
+    create_floor(reference_vertices, reference_faces, displacement, pn);
     for (float pitch : {-89.0f, -45.0f, 0.0f, 20.0f, 45.0f, 89.0f}) {
         gui.look_ = glm::vec3(0, sin(glm::radians(pitch)), -cos(glm::radians(pitch)));
-        create_floor(vertices, faces, displacement, pn, gui);
+        create_floor(vertices, faces, displacement, pn);
         EXPECT_TRUE(vertices == reference_vertices) << "pitch=" << pitch;
         EXPECT_TRUE(faces == reference_faces) << "pitch=" << pitch;
         EXPECT_EQ(terrain_mesh_fingerprint(vertices, faces),
@@ -809,7 +809,7 @@ TEST_F(GUITest, CloudMeshDoesNotRenderFacesInsideConnectedClouds) {
     GUI gui(window, pn);
     std::vector<glm::vec4> vertices;
     std::vector<glm::uvec3> faces;
-    create_clouds(vertices, faces, glm::vec3(0), pn, gui);
+    create_clouds(vertices, faces, glm::vec3(0), pn);
     ASSERT_FALSE(faces.empty());
     std::set<std::tuple<int, int, int>> occupied;
     for (std::size_t i = 0; i < vertices.size(); i += 8) {
@@ -839,7 +839,7 @@ TEST_F(GUITest, CloudMeshDoesNotRenderFacesInsideConnectedClouds) {
     gui.look_ = glm::vec3(0, 1, 0);
     std::vector<glm::vec4> turned_vertices;
     std::vector<glm::uvec3> turned_faces;
-    create_clouds(turned_vertices, turned_faces, glm::vec3(0), pn, gui);
+    create_clouds(turned_vertices, turned_faces, glm::vec3(0), pn);
     EXPECT_TRUE(vertices == turned_vertices);
     EXPECT_TRUE(faces == turned_faces);
 }
@@ -866,7 +866,7 @@ TEST_F(GUITest, CloudCullingReactsToCameraTurnsAndKeepsCompleteVisibleBlocks) {
     GUI gui(window, pn);
     std::vector<glm::vec4> vertices;
     std::vector<glm::uvec3> faces, upward, downward;
-    create_clouds(vertices, faces, glm::vec3(0), pn, gui);
+    create_clouds(vertices, faces, glm::vec3(0), pn);
     const auto projection = glm::perspective(glm::radians(45.0f), 4.0f/3.0f, .1f, 1000.0f);
     const glm::vec3 eye(50, 65, 50);
     cull_cloud_faces(vertices, faces, projection * glm::lookAt(eye, eye + glm::vec3(0,1,-.2f), glm::vec3(0,0,1)), upward);

@@ -92,7 +92,7 @@ public:
 
 	unsigned getVAO() const { return unsigned(vao_); }
 	void updateVBO(int position, const void* data, size_t nelement);
-	void updateIndex(const void* data, size_t nelements);
+	void updateIndex(const std::vector<glm::uvec3>& indices);
 	void setup();
 	/*
  	 * Note: here we don't have an unified render() function, because the

@@ -93,6 +93,8 @@ gtest_discover_tests(gui_test)
 # DebugOverlay data/formatting/geometry tests
 add_executable(debug_overlay_test
   debug_overlay_test.cpp
+  debug_log_test.cpp
+  ${CMAKE_SOURCE_DIR}/src/debug_log.cc
   ${CMAKE_SOURCE_DIR}/src/debug_overlay_data.cc
 )
 

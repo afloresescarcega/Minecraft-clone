@@ -2,12 +2,13 @@
 #include "config.h"
 
 #include <iostream>
+#include <algorithm>
 
 
 void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
                         std::vector<glm::uvec3>& obj_faces,
 						glm::vec4 origin,
-						  int vertex_offset, unsigned face_mask = 63)
+						  std::size_t vertex_offset, unsigned face_mask = 63)
 {
 
     glm::vec4 p0 = glm::vec4(origin.x, origin.y, origin.z, 1);
@@ -69,7 +70,7 @@ void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
 
 // x, y, z
 // 40, 12, 40 cubes
-void create_floor(std::vector<glm::vec4>& floor_vertices, std::vector<glm::uvec3>& floor_faces, const glm::vec3& displacements, PerlinNoise *pn, GUI& gui)
+void create_floor(std::vector<glm::vec4>& floor_vertices, std::vector<glm::uvec3>& floor_faces, const glm::vec3& displacements, const PerlinNoise *pn)
 {
     double d_x = displacements[0];
     double d_y = displacements[1];
@@ -96,16 +97,32 @@ void create_floor(std::vector<glm::vec4>& floor_vertices, std::vector<glm::uvec3
     }
 }
 
-void create_clouds(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& faces,
-                   const glm::vec3& displacements, PerlinNoise* pn, GUI& gui)
+namespace {
+template<typename IsSolid>
+void append_cloud_cell(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& faces,
+                       const glm::vec4& origin, const glm::ivec3& cell, const IsSolid& solid)
 {
-    const int width = int(2000.0f / kTileLen);
-    const int height = int(50.0f / kTileLen);
+    if (!solid(cell.x, cell.y, cell.z)) return;
+    const std::array<glm::ivec3, 6> neighbors = {{{0,0,-1}, {0,0,1}, {0,1,0}, {0,-1,0}, {1,0,0}, {-1,0,0}}};
+    unsigned mask = 0;
+    for (std::size_t side = 0; side < neighbors.size(); ++side) {
+        const auto neighbor = cell + neighbors[side];
+        if (!solid(neighbor.x, neighbor.y, neighbor.z)) mask |= 1u << side;
+    }
+    generate_geometry_helper(vertices, faces, origin, vertices.size(), mask);
+}
+}
+
+void create_clouds(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& faces,
+                   const glm::vec3& displacements, const PerlinNoise* pn)
+{
+    const auto width = static_cast<int>(2000.0f / kTileLen);
+    const auto height = static_cast<int>(50.0f / kTileLen);
     std::vector<unsigned char> occupied(width * height * width, 0);
-    auto index = [=](int x, int y, int z) { return (z * height + y) * width + x; };
+    auto index = [width, height](int x, int y, int z) { return (z * height + y) * width + x; };
     auto origin = [](int x, int y, int z) {
-        return glm::vec4(-1000.0f + x * kTileLen, 200.0f + y * kTileLen,
-                         -1000.0f + z * kTileLen, 1.0f);
+        return glm::vec4(-1000.0f + static_cast<float>(x) * kTileLen, 200.0f + static_cast<float>(y) * kTileLen,
+                         -1000.0f + static_cast<float>(z) * kTileLen, 1.0f);
     };
     const glm::vec3 offset = kTileLen * glm::floor(displacements / kTileLen);
     for (int z = 0; z < width; ++z) {
@@ -119,29 +136,22 @@ void create_clouds(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& fa
             }
         }
     }
-    auto solid = [&](int x, int y, int z) {
+    auto solid = [width, height, &occupied, &index](int x, int y, int z) {
         return x >= 0 && x < width && y >= 0 && y < height && z >= 0 && z < width
             && occupied[index(x, y, z)];
     };
-    const int neighbors[6][3] = {{0,0,-1}, {0,0,1}, {0,1,0}, {0,-1,0}, {1,0,0}, {-1,0,0}};
     vertices.clear();
     faces.clear();
     for (int z = 0; z < width; ++z) {
         for (int y = 0; y < height; ++y) {
             for (int x = 0; x < width; ++x) {
-                if (!solid(x, y, z)) continue;
-                unsigned mask = 0;
-                for (int side = 0; side < 6; ++side) {
-                    if (!solid(x + neighbors[side][0], y + neighbors[side][1], z + neighbors[side][2]))
-                        mask |= 1u << side;
-                }
-                generate_geometry_helper(vertices, faces, origin(x, y, z), vertices.size(), mask);
+                append_cloud_cell(vertices, faces, origin(x, y, z), {x, y, z}, solid);
             }
         }
     }
 }
 
-void create_satelite(std::vector<glm::vec4>& satelite_vertices, std::vector<glm::uvec3>& satelite_faces, const glm::vec3& displacements, PerlinNoise *pn, GUI& gui){
+void create_satelite(std::vector<glm::vec4>& satelite_vertices, std::vector<glm::uvec3>& satelite_faces){
     satelite_vertices.clear();
     satelite_faces.clear();
 
@@ -191,9 +201,9 @@ void create_satelite(std::vector<glm::vec4>& satelite_vertices, std::vector<glm:
 std::uint64_t terrain_mesh_fingerprint(const std::vector<glm::vec4>& vertices,
                                        const std::vector<glm::uvec3>& faces)
 {
-    std::uint64_t hash = 14695981039346656037ull;
+    std::uint64_t hash = 14695981039346656037ULL;
     auto mix = [&hash](std::uint32_t value) {
-        hash = (hash ^ value) * 1099511628211ull;
+        hash = (hash ^ value) * 1099511628211ULL;
     };
     // Terrain positions are integer tile coordinates. Hash components explicitly
     // so padding and GLM alignment cannot affect the fingerprint.
@@ -221,12 +231,11 @@ bool intersects_frustum(const FrustumPlanes& planes, const glm::vec3& minimum, c
 {
     const auto center = (minimum + maximum) * .5f;
     const auto extent = (maximum - minimum) * .5f;
-    for (auto plane : planes) {
+    return std::none_of(planes.begin(), planes.end(), [&](const auto& plane) {
         const auto normal = glm::vec3(plane);
         const float radius = glm::dot(glm::abs(normal), extent);
-        if (glm::dot(normal, center) + plane.w + radius < -0.001f) return false;
-    }
-    return true;
+        return glm::dot(normal, center) + plane.w + radius < -0.001f;
+    });
 }
 
 void cull_cloud_faces(const std::vector<glm::vec4>& vertices,

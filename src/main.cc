@@ -4,6 +4,7 @@
 #include "render_pass.h"
 #include "config.h"
 #include "debug_overlay.h"
+#include "debug_log.h"
 #include "gui.h"
 
 #include <algorithm>// clamp
@@ -131,24 +132,20 @@ int main(int argc, char* argv[])
 	std::signal(SIGUSR2, handleToggleOverlaySignal);
 #endif
 
-    const std::string debug_log_path = std::string(argv[0]) + ".debug.log";
-    std::ofstream debug_log;
-    if (cli_options.debug_log) debug_log.open(debug_log_path, std::ios::trunc);
     const std::string build_info = std::string("BUILD WORLD-MESH-V3 ") + __DATE__ + " " + __TIME__
         + " source=" + MINECRAFT_SOURCE_DIR + " executable=" + argv[0];
-    std::cout << build_info << std::endl;
-    if (debug_log) debug_log << build_info << std::endl;
-    if (cli_options.debug_log) std::cout << "Debug log: " << debug_log_path << std::endl;
+    DebugLog debug_log(argv[0], cli_options.debug_log, build_info, std::cout);
 
 	GLFWwindow *window = init_glefw();
     glfwSetInputMode(window, GLFW_CURSOR, cli_options.free_cursor ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
 
 	GUI gui(window, pn);
     if (cli_options.free_cursor) {
-        double x, y;
+        double x;
+        double y;
         glfwGetCursorPos(window, &x, &y);
-        gui.current_x_ = x;
-        gui.current_y_ = gui.window_height_ - y;
+        gui.current_x_ = static_cast<float>(x);
+        gui.current_y_ = static_cast<float>(gui.window_height_ - y);
     }
 	gui.debug_overlay_visible = cli_options.debug_overlay;
 	GLuint floor_vao;
@@ -213,8 +210,8 @@ int main(int argc, char* argv[])
     world_displace_copy = gui.getDisplacement();
 
     // Floor render pass
-    create_floor(floor_vertices, floor_faces, gui.getDisplacement(), pn, gui);
-    std::size_t floor_ebo_capacity = floor_faces.size();
+    create_floor(floor_vertices, floor_faces, gui.getDisplacement(), pn);
+
     RenderDataInput floor_pass_input;
     floor_pass_input.assign(0, "vertex_position", floor_vertices.data(), floor_vertices.size(), 4, GL_FLOAT);
     floor_pass_input.assignIndex(floor_faces.data(), floor_faces.size(), 3);
@@ -230,7 +227,7 @@ int main(int argc, char* argv[])
     std::vector<glm::uvec3> visible_cloud_faces;
 
     // Clouds render pass
-    create_clouds(cloud_vertices, cloud_faces, gui.getDisplacement(), pn, gui);
+    create_clouds(cloud_vertices, cloud_faces, gui.getDisplacement(), pn);
     RenderDataInput clouds_pass_input;
     clouds_pass_input.assign(0, "vertex_position", cloud_vertices.data(), cloud_vertices.size(), 4, GL_FLOAT);
     clouds_pass_input.assignIndex(cloud_faces.data(), cloud_faces.size(), 3);
@@ -242,7 +239,7 @@ int main(int argc, char* argv[])
             );
 
     // sun/moon render pass
-    create_satelite(satelite_vertices, satelite_faces, gui.getDisplacement(), pn, gui);
+    create_satelite(satelite_vertices, satelite_faces);
     RenderDataInput satelite_pass_input;
     satelite_pass_input.assign(0, "vertex_position", satelite_vertices.data(), satelite_vertices.size(), 4, GL_FLOAT);
     satelite_pass_input.assignIndex(satelite_faces.data(), satelite_faces.size(), 3);
@@ -291,12 +288,11 @@ int main(int argc, char* argv[])
 
         world_displace_copy = gui.getDisplacement();
 		// Then draw floor.
-        create_floor(floor_vertices, floor_faces, gui.getDisplacement(), pn, gui);
+        create_floor(floor_vertices, floor_faces, gui.getDisplacement(), pn);
 
         // Floor render pass
         floor_pass.updateVBO(0, floor_vertices.data(), floor_vertices.size());
-        floor_pass.updateIndex(floor_faces.data(), floor_faces.size());
-        floor_ebo_capacity = floor_faces.size();
+        floor_pass.updateIndex(floor_faces);
 		if (draw_floor) {
 			floor_pass.setup();
 			// Draw our triangles.
@@ -315,7 +311,7 @@ int main(int argc, char* argv[])
         // Keep opaque depth testing, but never let translucent clouds occlude each other.
         CHECK_GL_ERROR(glDepthMask(GL_FALSE));
         cull_cloud_faces(cloud_vertices, cloud_faces, *mats.projection * *mats.view, visible_cloud_faces);
-        clouds_pass.updateIndex(visible_cloud_faces.data(), visible_cloud_faces.size());
+        clouds_pass.updateIndex(visible_cloud_faces);
         clouds_pass.setup();
         // Draw our triangles.
         CHECK_GL_ERROR(glDrawElements(GL_TRIANGLES,
@@ -347,7 +343,7 @@ int main(int argc, char* argv[])
             {!gui.feet_above_ground && jump_tracker.readout().state != JumpReadout::State::Airborne,
              ground_y, vertical_speed, jump_tracker.readout()},
             {gui.last_key_name, gui.last_move_blocked, gui.blocked_move_count},
-            {draw_floor, draw_floor ? floor_faces.size() : 0, floor_ebo_capacity,
+            {draw_floor, draw_floor ? floor_faces.size() : 0, floor_faces.size(),
              visible_cloud_faces.size(), satelite_faces.size(), sun_active, time_diff, time,
              gl_error_count, static_cast<unsigned int>(last_gl_error),
              terrain_mesh_fingerprint(floor_vertices, floor_faces), cloud_faces.size()},
@@ -381,18 +377,14 @@ int main(int argc, char* argv[])
                 std::cerr << "SCREENSHOT_FAILED " << path << std::endl;
             }
             if (cli_options.debug_log) {
-                const auto telemetry = formatDebugTelemetryLine(readout);
-            std::cout << telemetry << std::endl;
-            if (debug_log) debug_log << telemetry << std::endl;
+                debug_log.write(readout);
             }
         }
 
         const bool overlay_toggled = (gui.debug_overlay_visible != previous_overlay_visible);
         previous_overlay_visible = gui.debug_overlay_visible;
         if (shouldLogDebugTelemetry(cli_options.debug_log, readout.frame.frame_count, overlay_toggled)) {
-            const auto telemetry = formatDebugTelemetryLine(readout);
-            std::cout << telemetry << std::endl;
-            if (debug_log) debug_log << telemetry << std::endl;
+            debug_log.write(readout);
         }
 
         // Apply gravity to character ----------------------------------
