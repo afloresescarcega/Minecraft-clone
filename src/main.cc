@@ -224,7 +224,7 @@ int main(int argc, char* argv[])
 
     const GLuint terrain_noise_texture = createTerrainNoiseTexture();
     const auto terrain_noise = make_texture("noise_permutation", []() { return 0u; }, 0,
-                                           [&]() { return terrain_noise_texture; });
+                                           [terrain_noise_texture]() { return terrain_noise_texture; });
     RenderDataInput floor_pass_input;
     floor_pass_input.assign(0, "vertex_position", floor_render_vertices.data(), floor_render_vertices.size(), 4, GL_FLOAT);
     floor_pass_input.assign(1, "normal", floor_render_normals.data(), floor_render_normals.size(), 3, GL_FLOAT);

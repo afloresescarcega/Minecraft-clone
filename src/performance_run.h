@@ -2,9 +2,15 @@
 #define PERFORMANCE_RUN_H
 
 #include <fstream>
+#include <stdexcept>
 #include "debug_overlay_data.h"
 
 class GUI;
+
+class BenchmarkError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 
 // Replays real movement input through GUI::update while rendering every frame.
 // Only --benchmark enables fixed simulation steps; normal presentation and vsync stay enabled.

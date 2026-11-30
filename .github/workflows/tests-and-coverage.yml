@@ -36,7 +36,9 @@ jobs:
           libjpeg-dev \
           libgl1-mesa-dev \
           libglu1-mesa-dev \
-          libglm-dev
+          libglm-dev \
+          xvfb \
+          xauth
 
     - name: Install SonarQube Build Wrapper
       uses: SonarSource/sonarqube-scan-action/install-build-wrapper@v6
@@ -50,10 +52,10 @@ jobs:
         mkdir -p ${{ env.BUILD_WRAPPER_OUT_DIR }}
 
         # Configure and build the full project with build-wrapper so every TU is analyzed
-        mkdir -p build_full
-        cd build_full
+        mkdir -p build_coverage
+        cd build_coverage
 
-        cmake -DCMAKE_BUILD_TYPE=Debug \
+        cmake -DCMAKE_BUILD_TYPE=Coverage \
               -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
               -DBUILD_TESTS=ON \
               ..
@@ -66,27 +68,13 @@ jobs:
         test -s ../${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json
         cd ..
 
-        # Now build tests with coverage instrumentation (not wrapped)
-        mkdir -p build_coverage
-        cd build_coverage
+        # Exercise both unit-tested logic and the actual renderer under coverage.
+        ctest --test-dir build_coverage/tests --output-on-failure
+        LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a build_coverage/bin/minecraft \
+          --benchmark build_coverage/movement.csv --profile-render --free-cursor
+        python3 -c 'from pathlib import Path; from scripts.benchmark_game import read_run; read_run(Path("build_coverage/movement.csv"))'
 
-        # Configure with coverage flags - tests only to avoid library build issues
-        cmake -DCMAKE_BUILD_TYPE=Coverage \
-              -DCMAKE_CXX_FLAGS="--coverage -fprofile-arcs -ftest-coverage" \
-              -DCMAKE_C_FLAGS="--coverage -fprofile-arcs -ftest-coverage" \
-              -DBUILD_TESTS_ONLY=ON \
-              ..
-
-        # Build the coverage-enabled tests
-        cmake --build . -- -j"$(nproc)"
-
-        # Run tests to generate coverage data
-        cd tests
-        ctest --output-on-failure
-        cd ..
-
-        # Merge source coverage from all test executables before importing into Sonar.
-        cd ..
+        # Merge source coverage from the tests and rendered game before Sonar.
         python3 -m unittest discover -s tests -p 'test_gcov_to_sonar.py'
         python3 scripts/gcov_to_sonar.py build_coverage --output build_coverage/sonar-coverage.xml
         cd build_coverage
@@ -146,6 +134,8 @@ jobs:
           build_coverage/coverage_report/
           build_coverage/coverage_filtered.info
           build_coverage/sonar-coverage.xml
+          build_coverage/movement.csv
+          build_coverage/movement.csv.*.jpg
         retention-days: 30
 
     - name: SonarQube Scan

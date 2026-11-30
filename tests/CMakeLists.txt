@@ -57,6 +57,7 @@ add_executable(gui_test
   gui_test.cpp
   ${CMAKE_SOURCE_DIR}/src/procedure_geometry.cc
   ${CMAKE_SOURCE_DIR}/src/gui.cc
+  ${CMAKE_SOURCE_DIR}/src/performance_run.cc
 )
 
 # Find GLM

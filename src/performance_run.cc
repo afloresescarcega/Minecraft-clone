@@ -6,13 +6,14 @@
 
 PerformanceRun::PerformanceRun(int argc, char* argv[])
 {
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg(argv[i]);
+    int i = 1;
+    while (i < argc) {
+        const std::string arg(argv[i++]);
         if (arg == "--benchmark") {
-            if (++i == argc) throw std::runtime_error("--benchmark requires an output CSV path");
-            path_ = argv[i];
+            if (i == argc) throw BenchmarkError("--benchmark requires an output CSV path");
+            path_ = argv[i++];
             output_.open(path_);
-            if (!output_) throw std::runtime_error("Cannot open benchmark CSV: " + path_);
+            if (!output_) throw BenchmarkError("Cannot open benchmark CSV: " + path_);
         } else if (arg == "--profile-render") {
             profile_ = true;
         }

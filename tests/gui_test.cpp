@@ -89,6 +89,9 @@ void glfwSetWindowShouldClose(GLFWwindow* window, int value) {
 // Include GUI header
 #include "gui.h"
 #include "procedure_geometry.h"
+#include "performance_run.h"
+#include <fstream>
+#include <cstdio>
 #include "config.h"
 
 class GUITest : public ::testing::Test {
@@ -1312,4 +1315,62 @@ TEST(TerrainRenderingTest, FlatMeshPreservesSurfacePositionsAndOutwardLightingNo
     create_flat_shaded_mesh({}, {}, positions, normals);
     EXPECT_TRUE(positions.empty());
     EXPECT_TRUE(normals.empty());
+}
+
+TEST_F(GUITest, BenchmarkIsOptInAndLeavesNormalInputUntouched) {
+    char program[] = "minecraft";
+    char* args[] = {program};
+    PerformanceRun run(1, args);
+    GUI gui(window, pn);
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    run.input(gui);
+    run.record(1, 0, 0, 0, {});
+    EXPECT_FALSE(run.enabled());
+    EXPECT_FALSE(run.complete());
+    EXPECT_FALSE(run.capture());
+    EXPECT_TRUE(gui.held_[0]);
+}
+
+TEST(BenchmarkOptionsTest, ReportsMissingPathAndUnwritableOutput) {
+    char program[] = "minecraft";
+    char benchmark[] = "--benchmark";
+    char empty[] = "";
+    char* missing[] = {program, benchmark};
+    char* unwritable[] = {program, benchmark, empty};
+    EXPECT_THROW(PerformanceRun(2, missing), BenchmarkError);
+    EXPECT_THROW(PerformanceRun(3, unwritable), BenchmarkError);
+}
+
+TEST_F(GUITest, BenchmarkWritesCompleteMovementRouteAndCapturesDiagnosticFrames) {
+    char program[] = "minecraft";
+    char benchmark[] = "--benchmark";
+    char profile[] = "--profile-render";
+    char path[] = "performance-route-test.csv";
+    char* args[] = {program, profile, benchmark, path};
+    int captures = 0;
+    {
+        PerformanceRun run(4, args);
+        GUI gui(window, pn);
+        EXPECT_TRUE(run.profile());
+        for (int frame = 0; frame < 660; ++frame) {
+            run.input(gui);
+            gui.update(1.0 / 60.0);
+            if (run.capture()) {
+                ++captures;
+                EXPECT_NE(run.capturePath().find(".jpg"), std::string::npos);
+            }
+            EXPECT_FALSE(run.complete());
+            run.record(12, 1, 2, 3, {});
+        }
+        EXPECT_TRUE(run.complete());
+        EXPECT_EQ(captures, 3);
+        EXPECT_GT(glm::length(gui.getDisplacement()), 20);
+    }
+    std::ifstream csv(path);
+    std::string line;
+    int lines = 0;
+    while (std::getline(csv, line)) ++lines;
+    EXPECT_EQ(lines, 601);
+    csv.close();
+    std::remove(path);
 }

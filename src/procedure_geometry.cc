@@ -309,7 +309,9 @@ void create_flat_shaded_mesh(const std::vector<glm::vec4>& vertices,
     positions.reserve(faces.size() * 3);
     normals.reserve(faces.size() * 3);
     for (const auto face : faces) {
-        const auto a = vertices[face.x], b = vertices[face.y], c = vertices[face.z];
+        const auto a = vertices[face.x];
+        const auto b = vertices[face.y];
+        const auto c = vertices[face.z];
         const auto normal = glm::normalize(glm::cross(glm::vec3(b - a), glm::vec3(c - a)));
         for (const auto index : {face.x, face.y, face.z}) {
             positions.push_back(vertices[index]);
