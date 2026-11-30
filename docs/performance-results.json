@@ -1,0 +1,198 @@
+{
+  "baseline": [
+    {
+      "mean_frame_ms": 23.309027845,
+      "fps": 42.901832142026,
+      "p95_frame_ms": 35.588333,
+      "p99_frame_ms": 41.7145,
+      "mean_cloud_cull_ms": 2.429856875,
+      "frames_over_33ms": 70
+    },
+    {
+      "mean_frame_ms": 23.433306946666665,
+      "fps": 42.67430125316767,
+      "p95_frame_ms": 36.726292,
+      "p99_frame_ms": 42.882584,
+      "mean_cloud_cull_ms": 2.461427485,
+      "frames_over_33ms": 79
+    },
+    {
+      "mean_frame_ms": 23.239117143333335,
+      "fps": 43.030894583139215,
+      "p95_frame_ms": 35.360083,
+      "p99_frame_ms": 42.586042,
+      "mean_cloud_cull_ms": 2.932230435,
+      "frames_over_33ms": 68
+    },
+    {
+      "mean_frame_ms": 23.30150687,
+      "fps": 42.91567946996039,
+      "p95_frame_ms": 37.600666,
+      "p99_frame_ms": 43.068833,
+      "mean_cloud_cull_ms": 2.534377241666667,
+      "frames_over_33ms": 76
+    },
+    {
+      "mean_frame_ms": 23.300554245,
+      "fps": 42.917434044067306,
+      "p95_frame_ms": 36.122834,
+      "p99_frame_ms": 42.404667,
+      "mean_cloud_cull_ms": 2.6448645766666665,
+      "frames_over_33ms": 60
+    }
+  ],
+  "improved": [
+    {
+      "mean_frame_ms": 9.262231935,
+      "fps": 107.96533783841161,
+      "p95_frame_ms": 16.739125,
+      "p99_frame_ms": 17.101167,
+      "mean_cloud_cull_ms": 0.010159975,
+      "frames_over_33ms": 0
+    },
+    {
+      "mean_frame_ms": 9.300085066666666,
+      "fps": 107.52589818604957,
+      "p95_frame_ms": 16.739167,
+      "p99_frame_ms": 17.008667,
+      "mean_cloud_cull_ms": 0.009889666666666666,
+      "frames_over_33ms": 0
+    },
+    {
+      "mean_frame_ms": 8.955737025,
+      "fps": 111.66026840766911,
+      "p95_frame_ms": 16.639,
+      "p99_frame_ms": 17.032625,
+      "mean_cloud_cull_ms": 0.011171728333333334,
+      "frames_over_33ms": 0
+    },
+    {
+      "mean_frame_ms": 9.052191726666667,
+      "fps": 110.47048385576284,
+      "p95_frame_ms": 16.743667,
+      "p99_frame_ms": 16.954125,
+      "mean_cloud_cull_ms": 0.011139923333333333,
+      "frames_over_33ms": 0
+    },
+    {
+      "mean_frame_ms": 9.139566463333333,
+      "fps": 109.4143802128756,
+      "p95_frame_ms": 16.712125,
+      "p99_frame_ms": 16.871667,
+      "mean_cloud_cull_ms": 0.0079009,
+      "frames_over_33ms": 0
+    }
+  ],
+  "baseline_summary": {
+    "mean_frame_ms": {
+      "median": 23.30150687,
+      "min": 23.239117143333335,
+      "max": 23.433306946666665
+    },
+    "fps": {
+      "median": 42.91567946996039,
+      "min": 42.67430125316767,
+      "max": 43.030894583139215
+    },
+    "p95_frame_ms": {
+      "median": 36.122834,
+      "min": 35.360083,
+      "max": 37.600666
+    },
+    "p99_frame_ms": {
+      "median": 42.586042,
+      "min": 41.7145,
+      "max": 43.068833
+    },
+    "mean_cloud_cull_ms": {
+      "median": 2.534377241666667,
+      "min": 2.429856875,
+      "max": 2.932230435
+    },
+    "frames_over_33ms": {
+      "median": 70,
+      "min": 60,
+      "max": 79
+    }
+  },
+  "improved_summary": {
+    "mean_frame_ms": {
+      "median": 9.139566463333333,
+      "min": 8.955737025,
+      "max": 9.300085066666666
+    },
+    "fps": {
+      "median": 109.4143802128756,
+      "min": 107.52589818604957,
+      "max": 111.66026840766911
+    },
+    "p95_frame_ms": {
+      "median": 16.739125,
+      "min": 16.639,
+      "max": 16.743667
+    },
+    "p99_frame_ms": {
+      "median": 17.008667,
+      "min": 16.871667,
+      "max": 17.101167
+    },
+    "mean_cloud_cull_ms": {
+      "median": 0.010159975,
+      "min": 0.0079009,
+      "max": 0.011171728333333334
+    },
+    "frames_over_33ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    }
+  },
+  "validation": {
+    "frames_per_run": 600,
+    "identical_player_route_and_terrain": true,
+    "gl_errors": 0,
+    "requested_swap_interval": 1,
+    "simulation_hz": 60,
+    "warmup_frames": 60,
+    "framebuffer": [
+      1600,
+      1200
+    ]
+  },
+  "environment": {
+    "date": "2026-11-30",
+    "machine": "Apple M1 Pro",
+    "cpu_cores": 10,
+    "memory_gib": 16,
+    "os": "macOS 27.0.1",
+    "compiler": "AppleClang 21.0.0.21000401",
+    "build": "Release (-O3 -DNDEBUG)",
+    "baseline_commit": "c1b8fde",
+    "raw_data_directory": "/tmp/minecraft-performance/release-final",
+    "other_game_processes": 0,
+    "background_load": "System indexing and other desktop applications remained active; runs alternated."
+  },
+  "visual_validation": [
+    {
+      "frame": 60,
+      "mean_absolute_channel_difference_255": 0.0,
+      "channels_differing_by_more_than_3_percent": 0.0,
+      "maximum_channel_difference": 0,
+      "excluded_region": "debug overlay: x < 740, y < 240"
+    },
+    {
+      "frame": 300,
+      "mean_absolute_channel_difference_255": 0.0,
+      "channels_differing_by_more_than_3_percent": 0.0,
+      "maximum_channel_difference": 0,
+      "excluded_region": "debug overlay: x < 740, y < 240"
+    },
+    {
+      "frame": 599,
+      "mean_absolute_channel_difference_255": 0.0,
+      "channels_differing_by_more_than_3_percent": 0.0,
+      "maximum_channel_difference": 0,
+      "excluded_region": "debug overlay: x < 740, y < 240"
+    }
+  ]
+}

@@ -27,6 +27,11 @@ private:
     std::uint64_t fingerprint_ = 0;
 };
 
+void create_flat_shaded_mesh(const std::vector<glm::vec4>& vertices,
+                             const std::vector<glm::uvec3>& faces,
+                             std::vector<glm::vec4>& positions,
+                             std::vector<glm::vec3>& normals);
+
 struct LineMesh {
 	std::vector<glm::vec4> vertices;
 	std::vector<glm::uvec2> indices;
@@ -36,9 +41,18 @@ struct LineMesh {
 using FrustumPlanes = std::array<glm::vec4, 6>;
 FrustumPlanes extract_frustum_planes(const glm::mat4& clip_from_world);
 bool intersects_frustum(const FrustumPlanes& planes, const glm::vec3& minimum, const glm::vec3& maximum);
-void cull_cloud_faces(const std::vector<glm::vec4>& vertices,
-                     const std::vector<glm::uvec3>& faces, const glm::mat4& clip_from_world,
-                     std::vector<glm::uvec3>& visible_faces);
+struct CloudBatch {
+    glm::vec3 minimum;
+    glm::vec3 maximum;
+    std::size_t first_triangle = 0;
+    std::size_t triangle_count = 0;
+};
+// Reorder once at load time so visible spatial batches draw from a static EBO.
+std::vector<CloudBatch> batch_cloud_faces(const std::vector<glm::vec4>& vertices,
+                                        std::vector<glm::uvec3>& faces);
+void cull_cloud_batches(const std::vector<CloudBatch>& batches, const glm::mat4& clip_from_world,
+                       std::vector<CloudBatch>& visible_batches);
+
 
 std::uint64_t terrain_mesh_fingerprint(const std::vector<glm::vec4>& vertices,
                                        const std::vector<glm::uvec3>& faces);
