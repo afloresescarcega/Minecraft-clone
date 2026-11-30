@@ -10,7 +10,7 @@
 class DebugOverlay {
 public:
     DebugOverlay();
-    void draw(int width, int height, const DebugReadout& readout);
+    void draw(int width, int height, const DebugReadout& readout, bool compact = true);
 
 private:
     std::unique_ptr<RenderPass> pass_;

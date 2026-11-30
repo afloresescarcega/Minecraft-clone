@@ -13,6 +13,12 @@ const float kNear = 0.1f;
 const float kFar = 1000.0f;
 const float kFov = 45.0f;
 
+constexpr float kPlayerEyeHeight = 1.75f;
+constexpr float kMoveSpeed = 15.0f;
+constexpr float kGravity = 30.0f;
+constexpr float kJumpSpeed = 24.494897f;
+constexpr double kSkyHalfCycleSeconds = 60.0;
+
 // Floor info.
 const float kTileLen = 5.0f;
 const float kFloorEps = 0.5 * (0.025 + 0.0175);

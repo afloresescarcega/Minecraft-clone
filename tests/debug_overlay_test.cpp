@@ -223,7 +223,7 @@ TEST(DebugFormattingTest, FormatsOverlayLinesAndTelemetryWithoutTruncation)
     const auto lines = formatDebugOverlayLines(r);
     ASSERT_EQ(lines.size(), 14u);
     EXPECT_EQ(lines[1].text, "STATUS: OK");
-    EXPECT_NE(lines[11].text.find("BUILD WORLD-MESH-V3"), std::string::npos);
+    EXPECT_NE(lines[11].text.find("BUILD WORLD-MESH-V4"), std::string::npos);
     EXPECT_NE(lines[12].text.find("CLOUDS FRUSTUM"), std::string::npos);
     EXPECT_EQ(lines[1].tone, DebugLineTone::Ok);
     EXPECT_NE(lines[3].text.find("MOVE BLOCKED (#3)"), std::string::npos);
@@ -341,4 +341,18 @@ TEST(DebugGeometryTest, BuildsValidNdcTrianglesAndHandlesSmallAndZeroViewports)
             EXPECT_LE(v.z, 4.0f);
         }
     }
+}
+
+TEST(DebugFormattingTest, CompactOverlayKeepsWarningsAndInputVisible) {
+    auto readout = makeHealthyReadout();
+    readout.input.last_move_blocked = true;
+    readout.input.last_key = "W";
+    readout.scene.gl_error_count = 1;
+    const auto lines = formatDebugOverlayLines(readout, true);
+    ASSERT_EQ(lines.size(), 4u);
+    EXPECT_NE(lines[0].text.find("F4 DETAILS"), std::string::npos);
+    EXPECT_NE(lines[1].text.find("WARN:"), std::string::npos);
+    EXPECT_NE(lines[2].text.find("MODE FPS"), std::string::npos);
+    EXPECT_NE(lines[2].text.find("BLOCKED"), std::string::npos);
+    EXPECT_EQ(lines[2].tone, DebugLineTone::Warning);
 }

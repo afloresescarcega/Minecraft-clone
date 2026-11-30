@@ -397,7 +397,7 @@ std::vector<std::string> evaluateDebugWarnings(const DebugReadout& readout)
     return warnings;
 }
 
-std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readout)
+std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readout, bool compact)
 {
     std::vector<DebugOverlayLine> lines;
     lines.reserve(11);
@@ -406,7 +406,21 @@ std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readou
     const char* key_label = keyLabelOrDash(readout.input.last_key);
     std::array<char, 160> buf{};
 
-    appendLine(lines, "DEBUG [F3 HIDE | J SHOT]", DebugLineTone::Muted);
+    if (compact) {
+        appendLine(lines, "F3 HIDE | F4 DETAILS | J SHOT", DebugLineTone::Muted);
+        const auto status = warnings.empty() ? "STATUS: OK" : "WARN: " + joinTokens(warnings, " ");
+        appendLine(lines, status.c_str(), warnings.empty() ? DebugLineTone::Ok : DebugLineTone::Warning);
+        std::snprintf(buf.data(), buf.size(), "MODE %s  %.0f FPS  KEY %s  %s",
+            readout.camera.first_person ? "FPS" : "ORBIT", readout.frame.fps, key_label,
+            readout.input.last_move_blocked ? "BLOCKED" : "CLEAR");
+        appendLine(lines, buf.data(), readout.input.last_move_blocked ? DebugLineTone::Warning : DebugLineTone::Normal);
+        std::snprintf(buf.data(), buf.size(), "TRVL %.1f, %.1f  Y %.1f  %s",
+            readout.camera.displacement.x, readout.camera.displacement.z, readout.camera.eye.y,
+            groundStateLabel(readout.camera.first_person, readout.physics.grounded, true));
+        appendLine(lines, buf.data(), DebugLineTone::Normal);
+        return lines;
+    }
+    appendLine(lines, "DEBUG [F3 HIDE | F4 COMPACT | J SHOT]", DebugLineTone::Muted);
     if (warnings.empty()) {
         appendLine(lines, "STATUS: OK", DebugLineTone::Ok);
     } else {
@@ -466,7 +480,7 @@ std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readou
                   readout.scene.satellite_triangles);
     appendLine(lines, buf.data(), DebugLineTone::Normal);
 
-    appendLine(lines, "BUILD WORLD-MESH-V3 " __DATE__ " " __TIME__, DebugLineTone::Muted);
+    appendLine(lines, "BUILD WORLD-MESH-V4 " __DATE__ " " __TIME__, DebugLineTone::Muted);
     std::snprintf(buf.data(), buf.size(), "MESH %016llX  CLOUDS FRUSTUM",
                   static_cast<unsigned long long>(readout.scene.terrain_fingerprint));
     appendLine(lines, buf.data(), DebugLineTone::Normal);
@@ -489,7 +503,7 @@ std::string formatDebugTelemetryLine(const DebugReadout& readout)
         "[DEBUG] frame=%zu fb=%dx%d fps=%.1f ms=%.1f max_ms=%.1f mode=%s "
         "eye=%.2f,%.2f,%.2f gnd=%.2f trvl=%.2f,%.2f,%.2f "
         "yaw=%.1f pitch=%.1f look=%.2f,%.2f,%.2f ground=%s vy=%.2f "
-        "jump=%s key=%s blocked=%zu terrain=%zu/%zu clouds=%zu/%zu sky=%s:%.0f%% status=%s mesh=%016llx build=WORLD-MESH-V3",
+        "jump=%s key=%s blocked=%zu terrain=%zu/%zu clouds=%zu/%zu sky=%s:%.0f%% status=%s mesh=%016llx build=WORLD-MESH-V4",
         readout.frame.frame_count,
         readout.frame.fb_width,
         readout.frame.fb_height,
@@ -572,7 +586,7 @@ std::vector<glm::vec3> buildDebugOverlayVertices(
     constexpr float margin = 8.0f;
     constexpr float padding = 10.0f;
 
-    std::size_t columns = 44;
+    std::size_t columns = lines.size() <= 4 ? 32 : 44;
     std::size_t dividers = 0;
     for (const auto& line : lines) {
         columns = std::max(columns, line.text.size());

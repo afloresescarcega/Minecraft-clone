@@ -68,33 +68,50 @@ void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
 }
 
 
-// x, y, z
-// 40, 12, 40 cubes
-void create_floor(std::vector<glm::vec4>& floor_vertices, std::vector<glm::uvec3>& floor_faces, const glm::vec3& displacements, const PerlinNoise *pn)
+bool terrain_cell_solid(const glm::vec3& cell, const PerlinNoise* pn)
 {
-    double d_x = displacements[0];
-    double d_y = displacements[1];
-    double d_z = displacements[2];
+    if (cell.y < 0 || cell.y >= 50) return false;
+    if (cell.y == 0) return true;
+    return pn->octaveNoise(cell.x / 30.0 + .01, cell.y / 30.0 + .01,
+                           cell.z / 30.0 + .01, 3) > 0;
+}
 
-    floor_vertices.clear();
-    floor_faces.clear();
+float terrain_surface_height(const glm::vec3& position, const PerlinNoise* pn)
+{
+    glm::vec3 cell = kTileLen * glm::floor(position / kTileLen);
+    for (cell.y = 45; cell.y >= 0; cell.y -= kTileLen) {
+        if (terrain_cell_solid(cell, pn)) return cell.y + kTileLen;
+    }
+    return kTileLen;
+}
 
-    int counter = 0;
-    for(float z = 0.0f; z < 100.0f; z += (float)kTileLen){
-        for(float y = 0.0f; y < 50.0f; y += (float)kTileLen){
-            for(float x = 0.0f; x < 100.0f; x += (float)kTileLen){
-                double height = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) y + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
-                // std::cout << "This is the height: " << height << std::endl;
-                if(height > 0.0f || y == 0.0f){
-                    
-                    // std::cout << "x: " << x << " y: " << y << " z: " << z << " with faces " <<  counter << " total " << floor_faces.size() << std::endl;
-                    // Keep terrain sealed; let GPU clipping handle visibility.
-                    generate_geometry_helper(floor_vertices, floor_faces, glm::vec4(x, y, z, 1), counter);
-                    counter += 8;
+void create_floor(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& faces,
+                  const glm::vec3& displacement, const PerlinNoise* pn)
+{
+    const glm::vec3 offset = kTileLen * glm::floor(displacement / kTileLen);
+    vertices.clear();
+    faces.clear();
+    for (float z = 0; z < 100; z += kTileLen) {
+        for (float y = 0; y < 50; y += kTileLen) {
+            for (float x = 0; x < 100; x += kTileLen) {
+                const glm::vec3 cell(x, y, z);
+                if (terrain_cell_solid(cell + offset, pn)) {
+                    generate_geometry_helper(vertices, faces, glm::vec4(cell, 1), vertices.size());
                 }
             }
         }
     }
+}
+
+bool TerrainMeshCache::update(const glm::vec3& origin)
+{
+    const auto cell_origin = kTileLen * glm::floor(origin / kTileLen);
+    if (valid_ && cell_origin == origin_) return false;
+    create_floor(vertices_, faces_, cell_origin, noise_);
+    fingerprint_ = terrain_mesh_fingerprint(vertices_, faces_);
+    origin_ = cell_origin;
+    valid_ = true;
+    return true;
 }
 
 namespace {

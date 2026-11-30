@@ -131,7 +131,7 @@ DebugCliOptions parseDebugCliOptions(int argc, const char* const* argv);
 bool shouldLogDebugTelemetry(bool enabled, std::size_t frame_count, bool overlay_toggled);
 std::string buildScreenshotPath(const std::string& dir, std::size_t index);
 std::vector<std::string> evaluateDebugWarnings(const DebugReadout& readout);
-std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readout);
+std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readout, bool compact = false);
 std::string formatDebugTelemetryLine(const DebugReadout& readout);
 unsigned char debugGlyphRow(char ch, int row);
 std::vector<glm::vec3> buildDebugOverlayVertices(

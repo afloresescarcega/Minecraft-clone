@@ -8,6 +8,25 @@
 
 #include "PerlinNoise.hpp"
 
+bool terrain_cell_solid(const glm::vec3& world_cell, const PerlinNoise* pn);
+float terrain_surface_height(const glm::vec3& world_position, const PerlinNoise* pn);
+
+class TerrainMeshCache {
+public:
+    explicit TerrainMeshCache(const PerlinNoise* noise) : noise_(noise) {}
+    bool update(const glm::vec3& origin);
+    const std::vector<glm::vec4>& vertices() const { return vertices_; }
+    const std::vector<glm::uvec3>& faces() const { return faces_; }
+    std::uint64_t fingerprint() const { return fingerprint_; }
+private:
+    const PerlinNoise* noise_;
+    bool valid_ = false;
+    glm::vec3 origin_{0};
+    std::vector<glm::vec4> vertices_;
+    std::vector<glm::uvec3> faces_;
+    std::uint64_t fingerprint_ = 0;
+};
+
 struct LineMesh {
 	std::vector<glm::vec4> vertices;
 	std::vector<glm::uvec2> indices;

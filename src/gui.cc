@@ -1,5 +1,6 @@
 #include "gui.h"
 #include "config.h"
+#include "procedure_geometry.h"
 #include <jpegio.h>
 #include <iostream>
 #include <algorithm>
@@ -31,6 +32,8 @@ GUI::GUI(GLFWwindow* window, PerlinNoise *pn_, int view_width, int view_height, 
 	aspect_ = static_cast<float>(view_width_) / static_cast<float>(view_height_);
 	projection_matrix_ = glm::perspective((float)(kFov * (M_PI / 180.0f)), aspect_, kNear, kFar);
     pn = pn_;
+    eye_.y = terrain_surface_height(eye_, pn) + kPlayerEyeHeight;
+    center_ = eye_ + camera_distance_ * look_;
 }
 
 GUI::~GUI() = default;
@@ -42,6 +45,7 @@ const char* keyDisplayName(int key)
 	switch (key) {
 		case GLFW_KEY_ESCAPE: return "ESC";
 		case GLFW_KEY_F3: return "F3";
+        case GLFW_KEY_F4: return "F4";
 		case GLFW_KEY_J: return "J";
 		case GLFW_KEY_W: return "W";
 		case GLFW_KEY_A: return "A";
@@ -64,10 +68,7 @@ const char* keyDisplayName(int key)
 
 void GUI::keyCallback(int key, int scancode, int action, int mods)
 {
-#if 0
-	if (action != 2)
-		std::cerr << "Key: " << key << " action: " << action << std::endl;
-#endif
+
 	if (action == GLFW_PRESS) {
 		last_key_name = keyDisplayName(key);
 	}
@@ -86,42 +87,37 @@ void GUI::keyCallback(int key, int scancode, int action, int mods)
 		return;
 	}
 
-	if (mods == 0 && captureWASDUPDOWN(key, action))
-		return ;
-	if (key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT) {
-	} else if (key == GLFW_KEY_C && action != GLFW_RELEASE) {
-		fps_mode_ = !fps_mode_;
-	} else if (key == GLFW_KEY_LEFT_BRACKET && action == GLFW_RELEASE) {
-	} else if (key == GLFW_KEY_RIGHT_BRACKET && action == GLFW_RELEASE) {
-	} else if (key == GLFW_KEY_T && action != GLFW_RELEASE) {
-	}
+    if (key == GLFW_KEY_F4 && action == GLFW_PRESS) {
+        debug_overlay_compact = !debug_overlay_compact;
+        return;
+    }
+    if (captureWASDUPDOWN(key, action)) return;
+    if (key == GLFW_KEY_C && action == GLFW_PRESS) toggleCameraMode();
+}
 
+void GUI::resetInput()
+{
+    held_.fill(false);
+    mouse_initialized_ = false;
 }
 
 void GUI::mousePosCallback(double mouse_x, double mouse_y)
 {
     last_x_ = current_x_;
-	last_y_ = current_y_;
-	current_x_ = mouse_x;
-	current_y_ = window_height_ - mouse_y;
-	float delta_x = current_x_ - last_x_;
-	float delta_y = current_y_ - last_y_;
-    yaw -= delta_x;
-    pitch = std::max(-89.0f, std::min(89.0f, pitch + delta_y));
-	if (sqrt(delta_x * delta_x + delta_y * delta_y) < 1e-15)
-		return;
-	glm::vec3 mouse_direction = glm::normalize(glm::vec3(delta_x, delta_y, 0.0f));
-	glm::vec2 mouse_start = glm::vec2(last_x_, last_y_);
-	glm::vec2 mouse_end = glm::vec2(current_x_, current_y_);
-	glm::uvec4 viewport = glm::uvec4(0, 0, view_width_, view_height_);
-
-    
-    pitch = std::max(-89.0f, std::min(89.0f, pitch - delta_y * 0.002f));
-    yaw += delta_x * 0.002f;
-    glm::mat4 rotation = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::rotate(glm::mat4(1.0f), glm::radians(pitch), glm::vec3(1.0f, 0.0f, 0.0f));
-    look_ = glm::vec3(rotation * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f));
-    up_ = glm::vec3(0.0f, 1.0f, 0.0f);
-    tangent_ = glm::normalize(glm::cross(up_, look_));
+    last_y_ = current_y_;
+    current_x_ = static_cast<float>(mouse_x);
+    current_y_ = window_height_ - static_cast<float>(mouse_y);
+    if (!mouse_initialized_) {
+        mouse_initialized_ = true;
+        return;
+    }
+    constexpr float sensitivity = 0.2f;
+    yaw = std::remainder(yaw - (current_x_ - last_x_) * sensitivity, 360.0f);
+    pitch = glm::clamp(pitch + (current_y_ - last_y_) * sensitivity, -89.0f, 89.0f);
+    const auto rotation = glm::rotate(glm::mat4(1), glm::radians(yaw), up_) *
+        glm::rotate(glm::mat4(1), glm::radians(pitch), glm::vec3(1, 0, 0));
+    look_ = glm::vec3(rotation * glm::vec4(0, 0, -1, 0));
+    tangent_ = glm::normalize(glm::cross(look_, up_));
 }
 
 void GUI::mouseButtonCallback(int button, int action, int mods)
@@ -160,160 +156,160 @@ MatrixPointers GUI::getMatrixPointers() const
 
 float GUI::getCurrentPlayTime() const
 {
-	return 0.0f;
+	return static_cast<float>(play_time_);
 }
 
 
-void GUI::wrapEyePosition() {
-	//This creates a "torus-like" world where moving off one edge teleports you to the opposite edge,
-	//keeping the player always within a 5-unit cube centered at (47.5, y, 47.5).
-	// For within block movement at center of world
-	if (eye_[0] < 45.0f) {
-		eye_[0] = (eye_[0] - 45.0f) + 50.0f;
-	} else if (eye_[0] > 50.0f) {
-		eye_[0] = (eye_[0] - 50.0f) + 45.0f;
-	} else if (eye_[2] < 45.0f) {
-		eye_[2] = (eye_[2] - 45.0f) + 50.0f;
-	} else if (eye_[2] > 50.0f) {
-		eye_[2] = (eye_[2] - 50.0f) + 45.0f;
-	}
+void GUI::wrapEyePosition()
+{
+    for (int axis : {0, 2}) {
+        const float shift = kTileLen * std::floor((eye_[axis] - 45.0f) / kTileLen);
+        eye_[axis] -= shift;
+        world_origin_[axis] += shift;
+    }
 }
 
-bool GUI::checkCollision(float x, float eye_y, float feet_y, float z, float d_x, float d_y, float d_z) const {
-	// negative heights mean air block
-	double top_height    = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) eye_y  + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
-	double bottom_height = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) feet_y + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
-	return feet_y < 55.0 && (top_height > 0.0 || bottom_height > 0.0);
+bool GUI::blockedAt(const glm::vec3& eye) const
+{
+    const glm::vec3 lower = eye + world_origin_ - glm::vec3(character_radius / 2, kPlayerEyeHeight, character_radius / 2);
+    const glm::vec3 upper = eye + world_origin_ + glm::vec3(character_radius / 2, 0, character_radius / 2);
+    const auto first = glm::ivec3(glm::floor((lower + glm::vec3(.0001f)) / kTileLen));
+    const auto last = glm::ivec3(glm::floor((upper - glm::vec3(.0001f)) / kTileLen));
+    for (int x = first.x; x <= last.x; ++x)
+        for (int y = first.y; y <= last.y; ++y)
+            for (int z = first.z; z <= last.z; ++z)
+                if (terrain_cell_solid(glm::vec3(x, y, z) * kTileLen, pn)) return true;
+    return false;
 }
 
-void GUI::applyMovement(const glm::vec3& movement) {
-	displacement_ += movement;
-	eye_ += movement;
-	wrapEyePosition();
+void GUI::applyMovement(const glm::vec3& movement)
+{
+    displacement_ += glm::dvec3(movement);
+    eye_ += movement;
+    wrapEyePosition();
 }
 
-CollisionCoordinates GUI::extractCoordinates(const glm::vec3& pred_eye, const glm::vec3& pred_displacement) const {
-	return {
-		pred_displacement[0],
-		pred_displacement[1],
-		pred_displacement[2],
-		kTileLen * floor(pred_eye[0]/kTileLen),
-		kTileLen * floor(pred_eye[1]/kTileLen),
-		kTileLen * floor((pred_eye[1] - kTileLen)/kTileLen),
-		kTileLen * floor(pred_eye[2]/kTileLen)
-	};
+void GUI::toggleCameraMode()
+{
+    resetInput();
+    just_jumped = false;
+    y_velocity = 0;
+    if (fps_mode_) {
+        player_eye_ = eye_;
+        center_ = eye_ + camera_distance_ * look_;
+    } else {
+        eye_ = player_eye_;
+        center_ = eye_ + camera_distance_ * look_;
+    }
+    fps_mode_ = !fps_mode_;
+}
+
+float GUI::getGroundHeight() const
+{
+    float ground = kTileLen;
+    const auto position = eye_ + world_origin_;
+    for (float dx : {-character_radius / 2, character_radius / 2}) {
+        for (float dz : {-character_radius / 2, character_radius / 2}) {
+            glm::vec3 cell = kTileLen * glm::floor((position + glm::vec3(dx, 0, dz)) / kTileLen);
+            for (cell.y = 45; cell.y >= 0; cell.y -= kTileLen) {
+                if (cell.y + kTileLen <= eye_.y - kPlayerEyeHeight + .001f && terrain_cell_solid(cell, pn)) {
+                    ground = std::max(ground, cell.y + kTileLen);
+                    break;
+                }
+            }
+        }
+    }
+    return ground;
+}
+
+void GUI::moveVertical(float distance)
+{
+    const float ground = getGroundHeight() + kPlayerEyeHeight;
+    glm::vec3 next = eye_ + glm::vec3(0, distance, 0);
+    if (distance <= 0 && next.y <= ground) {
+        eye_.y = ground;
+        y_velocity = 0;
+        feet_above_ground = false;
+    } else if (blockedAt(next)) {
+        y_velocity = 0;
+    } else {
+        eye_ = next;
+        feet_above_ground = true;
+    }
 }
 
 bool GUI::captureWASDUPDOWN(int key, int action)
 {
-    moving_forward = false;
-    glm::vec3 directup = glm::vec3(0.0f, 1.0f, 0.0f);
-    glm::vec3 forward = look_;
-    if (fps_mode_) {
-        forward.y = 0.0f;
-        const float horizontal_length = glm::length(forward);
-        if (horizontal_length > 0.0f) {
-            forward /= horizontal_length;
-        } else {
-            forward = glm::vec3(-sin(glm::radians(yaw)), 0.0f, -cos(glm::radians(yaw)));
-        }
+    const std::array<int, 6> keys = {{GLFW_KEY_W, GLFW_KEY_S, GLFW_KEY_A, GLFW_KEY_D, GLFW_KEY_UP, GLFW_KEY_DOWN}};
+    const auto found = std::find(keys.begin(), keys.end(), key);
+    if (found != keys.end()) {
+        held_[static_cast<std::size_t>(found - keys.begin())] = action != GLFW_RELEASE;
+        return true;
     }
-	if (key == GLFW_KEY_W && action != GLFW_RELEASE) { // Forward
-        moving_forward = true;
-
-		glm::vec3 movement = zoom_speed_ * forward;
-		glm::vec3 pred_eye = eye_ + movement;
-		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
-
-		auto coords = extractCoordinates(pred_eye, pred_displacement);
-
-        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
-			last_move_blocked = false;
-			applyMovement(movement);
-			if (!fps_mode_) {
-				std:: cout << eye_.y << std::endl;
-				std:: cout << eye_.y << std::endl;
-			}
-        } else {
-			last_move_blocked = true;
-			++blocked_move_count;
-        }
-	} else if (key == GLFW_KEY_S) { // Backward
-		moving_forward = true;
-
-		glm::vec3 movement = -zoom_speed_ * forward;
-		glm::vec3 pred_eye = eye_ + movement;
-		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
-
-		auto coords = extractCoordinates(pred_eye, pred_displacement);
-
-        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
-			last_move_blocked = false;
-			applyMovement(movement);
-        } else {
-			last_move_blocked = true;
-			++blocked_move_count;
-        }
-	} else if (key == GLFW_KEY_A) { // Strafe left
-		moving_forward = true;
-
-		glm::vec3 movement = fps_mode_ ? -pan_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * tangent_ : -pan_speed_ * tangent_;
-		glm::vec3 pred_eye = eye_ + movement;
-		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
-
-		auto coords = extractCoordinates(pred_eye, pred_displacement);
-
-        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
-			last_move_blocked = false;
-			applyMovement(movement);
-        } else {
-			last_move_blocked = true;
-			++blocked_move_count;
-        }
-	} else if (key == GLFW_KEY_D) { // Strafe right
-		moving_forward = true;
-
-		glm::vec3 movement = fps_mode_ ? pan_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * tangent_ : pan_speed_ * tangent_;
-		glm::vec3 pred_eye = eye_ + movement;
-		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
-
-		auto coords = extractCoordinates(pred_eye, pred_displacement);
-
-        if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
-			last_move_blocked = false;
-			applyMovement(movement);
-        } else {
-			last_move_blocked = true;
-			++blocked_move_count;
-        }
-	}
-
-    if (key == GLFW_KEY_DOWN) { // Jump
-		if (fps_mode_){
-            feet_above_ground = true;
-            y_velocity = 6.5f;
-        }
-		else
-			center_ -= pan_speed_ * directup;
-		return true;
-	} if (key == GLFW_KEY_SPACE && !feet_above_ground) { // Jump
-		if (fps_mode_){
+    if (key == GLFW_KEY_SPACE) {
+        if (!fps_mode_) held_[4] = action != GLFW_RELEASE;
+        if (action == GLFW_PRESS && fps_mode_ && !feet_above_ground) {
             just_jumped = true;
             feet_above_ground = true;
         }
-		else
-			center_ += pan_speed_ * directup;
-		return true;
-	} else if (key == GLFW_KEY_UP) {
-		if (fps_mode_)
-			eye_ += pan_speed_ * directup;
-		else
-			center_ += pan_speed_ * directup;
-		return true;
-	}
-	return false;
+        return true;
+    }
+    return false;
 }
 
+void GUI::update(double seconds)
+{
+    if (!std::isfinite(seconds) || seconds <= 0) return;
+    play_time_ += seconds;
+    seconds = std::min(seconds, 0.1);
+    glm::vec3 forward = look_;
+    if (fps_mode_) {
+        forward.y = 0;
+        if (glm::length(forward) < .00001f)
+            forward = { -std::sin(glm::radians(yaw)), 0, -std::cos(glm::radians(yaw)) };
+        forward = glm::normalize(forward);
+    }
+    const auto right = glm::normalize(glm::cross(forward, up_));
+    glm::vec3 direction = static_cast<float>(held_[0] - held_[1]) * forward +
+        static_cast<float>(held_[3] - held_[2]) * right;
+    if (!fps_mode_) direction += static_cast<float>(held_[4] - held_[5]) * up_;
+    if (glm::length(direction) > 1) direction = glm::normalize(direction);
+    moving_forward = glm::length(direction) > 0;
+    if (!fps_mode_) {
+        center_ += kMoveSpeed * static_cast<float>(seconds) * direction;
+        updateMatrices();
+        return;
+    }
+    if (just_jumped) {
+        y_velocity = kJumpSpeed;
+        just_jumped = false;
+    }
+    if (moving_forward) last_move_blocked = false;
+    bool blocked = false;
+    const int steps = std::max(1, static_cast<int>(std::ceil(seconds * 120)));
+    const float dt = static_cast<float>(seconds / steps);
+    for (int step = 0; step < steps; ++step) {
+        for (int axis : {0, 2}) {
+            glm::vec3 movement(0);
+            movement[axis] = kMoveSpeed * dt * direction[axis];
+            if (movement[axis] == 0) continue;
+            if (blockedAt(eye_ + movement)) blocked = true;
+            else applyMovement(movement);
+        }
+        if (held_[4] || held_[5]) {
+            y_velocity = 0;
+            moveVertical(kMoveSpeed * dt * static_cast<float>(held_[4] - held_[5]));
+        } else {
+            const float distance = y_velocity * dt - .5f * kGravity * dt * dt;
+            y_velocity -= kGravity * dt;
+            moveVertical(distance);
+        }
+    }
+    if (blocked) {
+        last_move_blocked = true;
+        ++blocked_move_count;
+    }
+}
 
 void GUI::KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mods)
 {
