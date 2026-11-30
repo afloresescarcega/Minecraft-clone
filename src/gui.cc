@@ -35,18 +35,55 @@ GUI::GUI(GLFWwindow* window, PerlinNoise *pn_, int view_width, int view_height, 
 
 GUI::~GUI() = default;
 
+namespace {
+
+const char* keyDisplayName(int key)
+{
+	switch (key) {
+		case GLFW_KEY_ESCAPE: return "ESC";
+		case GLFW_KEY_F3: return "F3";
+		case GLFW_KEY_J: return "J";
+		case GLFW_KEY_W: return "W";
+		case GLFW_KEY_A: return "A";
+		case GLFW_KEY_S: return "S";
+		case GLFW_KEY_D: return "D";
+		case GLFW_KEY_C: return "C";
+		case GLFW_KEY_T: return "T";
+		case GLFW_KEY_LEFT: return "LEFT";
+		case GLFW_KEY_RIGHT: return "RIGHT";
+		case GLFW_KEY_UP: return "UP";
+		case GLFW_KEY_DOWN: return "DOWN";
+		case GLFW_KEY_SPACE: return "SPACE";
+		case GLFW_KEY_LEFT_BRACKET: return "[";
+		case GLFW_KEY_RIGHT_BRACKET: return "]";
+		default: return "OTHER";
+	}
+}
+
+} // namespace
+
 void GUI::keyCallback(int key, int scancode, int action, int mods)
 {
 #if 0
 	if (action != 2)
 		std::cerr << "Key: " << key << " action: " << action << std::endl;
 #endif
+	if (action == GLFW_PRESS) {
+		last_key_name = keyDisplayName(key);
+	}
 	if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
 		glfwSetWindowShouldClose(window_, GL_TRUE);
 		return ;
 	}
+	if (key == GLFW_KEY_F3) {
+		if (action == GLFW_PRESS) {
+			debug_overlay_visible = !debug_overlay_visible;
+		}
+		return;
+	}
 	if (key == GLFW_KEY_J && action == GLFW_RELEASE) {
-		//FIXME save out a screenshot using SaveJPEG
+		screenshot_requested = true;
+		return;
 	}
 
 	if (mods == 0 && captureWASDUPDOWN(key, action))
@@ -187,11 +224,15 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 		auto coords = extractCoordinates(pred_eye, pred_displacement);
 
         if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
+			last_move_blocked = false;
 			applyMovement(zoom_speed_, look_);
 			if (!fps_mode_) {
 				std:: cout << eye_.y << std::endl;
 				std:: cout << eye_.y << std::endl;
 			}
+        } else {
+			last_move_blocked = true;
+			++blocked_move_count;
         }
 	} else if (key == GLFW_KEY_S) { // Backward
 		moving_forward = true;
@@ -203,7 +244,11 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 		auto coords = extractCoordinates(pred_eye, pred_displacement);
 
         if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
+			last_move_blocked = false;
 			applyMovement(-zoom_speed_, look_);
+        } else {
+			last_move_blocked = true;
+			++blocked_move_count;
         }
 	} else if (key == GLFW_KEY_A) { // Strafe left
 		moving_forward = true;
@@ -215,7 +260,11 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 		auto coords = extractCoordinates(pred_eye, pred_displacement);
 
         if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
+			last_move_blocked = false;
 			applyMovement(-pan_speed_, tangent_);
+        } else {
+			last_move_blocked = true;
+			++blocked_move_count;
         }
 	} else if (key == GLFW_KEY_D) { // Strafe right
 		moving_forward = true;
@@ -227,7 +276,11 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 		auto coords = extractCoordinates(pred_eye, pred_displacement);
 
         if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
+			last_move_blocked = false;
 			applyMovement(pan_speed_, tangent_);
+        } else {
+			last_move_blocked = true;
+			++blocked_move_count;
         }
 	}
 

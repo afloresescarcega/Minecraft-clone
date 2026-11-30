@@ -3,11 +3,15 @@
 #include "procedure_geometry.h"
 #include "render_pass.h"
 #include "config.h"
+#include "debug_overlay.h"
 #include "gui.h"
 
 #include <algorithm>// clamp
+#include <csignal>
+#include <cstring>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -16,6 +20,7 @@
 #include <glm/gtx/string_cast.hpp>
 #include <glm/gtx/io.hpp>
 #include <debuggl.h>
+#include <jpegio.h>
 
 #include "PerlinNoise.hpp"
 #include <chrono> // for gravity 
@@ -62,8 +67,39 @@ const char* bone_fragment_shader =
 
 // FIXME: Add more shaders here.
 
+namespace {
+
+#ifndef _WIN32
+volatile std::sig_atomic_t g_screenshot_signal = 0;
+volatile std::sig_atomic_t g_toggle_overlay_signal = 0;
+
+void handleScreenshotSignal(int)
+{
+	g_screenshot_signal = 1;
+}
+
+void handleToggleOverlaySignal(int)
+{
+	g_toggle_overlay_signal = 1;
+}
+#endif
+
+bool saveFramebufferScreenshot(const std::string& path, int width, int height)
+{
+	if (width <= 0 || height <= 0) {
+		return false;
+	}
+	std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 3);
+	glReadBuffer(GL_BACK);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+	return SaveJPEG(path, width, height, pixels.data());
+}
+
+} // namespace
+
 void ErrorCallback(int error, const char* description) {
-	std::cerr << "GLFW Error: " << description << "\n";
+	std::cerr << "GLFW Error: " << description << std::endl;
 }
 
 GLFWwindow* init_glefw()
@@ -85,23 +121,41 @@ GLFWwindow* init_glefw()
 	glfwSwapInterval(1);
 	const GLubyte* renderer = glGetString(GL_RENDERER);  // get renderer string
 	const GLubyte* version = glGetString(GL_VERSION);    // version as a string
-	std::cout << "Renderer: " << renderer << "\n";
-	std::cout << "OpenGL version supported:" << version << "\n";
+	std::cout << "Renderer: " << renderer << std::endl;
+	std::cout << "OpenGL version supported:" << version << std::endl;
 
 	return ret;
 }
 
 int main(int argc, char* argv[])
 {
-	// if (argc < 2) {
-	// 	std::cerr << "Input model file is missing" << std::endl;
-	// 	std::cerr << "Usage: " << argv[0] << " <PMD file>" << std::endl;
-	// 	return -1;
-	// }
+	bool start_debug_overlay = false;
+	bool debug_log_enabled = false;
+	std::string screenshot_dir = ".";
+	for (int i = 1; i < argc; ++i) {
+		if (std::strcmp(argv[i], "--debug-overlay") == 0) {
+			start_debug_overlay = true;
+		} else if (std::strcmp(argv[i], "--debug-log") == 0) {
+			debug_log_enabled = true;
+		} else if (std::strcmp(argv[i], "--screenshot-dir") == 0 && i + 1 < argc) {
+			screenshot_dir = argv[++i];
+		} else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
+			std::cout << "Usage: " << argv[0]
+			          << " [--debug-overlay] [--debug-log] [--screenshot-dir DIR]\n";
+			return EXIT_SUCCESS;
+		}
+	}
+
+#ifndef _WIN32
+	std::signal(SIGUSR1, handleScreenshotSignal);
+	std::signal(SIGUSR2, handleToggleOverlaySignal);
+#endif
+
 	GLFWwindow *window = init_glefw();
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
 	GUI gui(window, pn);
+	gui.debug_overlay_visible = start_debug_overlay;
 	GLuint floor_vao;
 	glGenVertexArrays(1, (GLuint*)&floor_vao);
 
@@ -114,8 +168,7 @@ int main(int argc, char* argv[])
     std::vector<glm::vec4> satelite_vertices;
 	std::vector<glm::uvec3> satelite_faces;
 
-    auto t0 = std::chrono::system_clock::now().time_since_epoch();
-	auto t1 = std::chrono::system_clock::now().time_since_epoch();
+    auto last_frame = std::chrono::steady_clock::now();
 
 
 	glm::vec4 light_position = glm::vec4(0.0f, 100.0f, 0.0f, 1.0f);
@@ -166,6 +219,7 @@ int main(int argc, char* argv[])
 
     // Floor render pass
     create_floor(floor_vertices, floor_faces, gui.getDisplacement(), pn, gui);
+    const std::size_t floor_ebo_capacity = floor_faces.size();
     RenderDataInput floor_pass_input;
     floor_pass_input.assign(0, "vertex_position", floor_vertices.data(), floor_vertices.size(), 4, GL_FLOAT);
     floor_pass_input.assignIndex(floor_faces.data(), floor_faces.size(), 3);
@@ -202,7 +256,26 @@ int main(int argc, char* argv[])
             { "fragment_color" }
             );
 
+    std::unique_ptr<DebugOverlay> debug_overlay;
+    FrameTimingTracker frame_timing;
+    JumpTracker jump_tracker;
+    float previous_eye_y = gui.eye_.y;
+    float vertical_speed = 0.0f;
+    float ground_y = 5.0f;
+    std::size_t gl_error_count = 0;
+    GLenum last_gl_error = GL_NO_ERROR;
+    bool previous_overlay_visible = gui.debug_overlay_visible;
+    std::size_t screenshot_index = 0;
+    DebugReadout last_readout{};
+    last_frame = std::chrono::steady_clock::now();
+
 	while (!glfwWindowShouldClose(window)) {
+#ifndef _WIN32
+		if (g_toggle_overlay_signal) {
+			g_toggle_overlay_signal = 0;
+			gui.debug_overlay_visible = !gui.debug_overlay_visible;
+		}
+#endif
 		// Setup some basic window stuff.
 		glfwGetFramebufferSize(window, &window_width, &window_height);
 		glViewport(0, 0, window_width, window_height);
@@ -247,22 +320,96 @@ int main(int argc, char* argv[])
                                         satelite_faces.size() * 3,
                                         GL_UNSIGNED_INT, 0));
         float time_diff = time - floor(time);
+        const bool sun_active = fmod(floor(time), 2.0) == 0.0;
         glm::vec3 sky_color = glm::vec3(1.0f);
-        if(fmod(floor(time), 2.0) == 0.0){
+        if(sun_active){
             sky_color = glm::mix(glm::vec3(0.0f, 0.0f, .14f), glm::vec3(.52f, .8f, .92f), time_diff);
         } else {
             sky_color = glm::mix(glm::vec3(.52f, .8f, .92f), glm::vec3(0.0f, 0.0f, .14f),time_diff);
         }
         glClearColor(sky_color.x, sky_color.y, sky_color.z, 1.0f);
 
+        const auto now = std::chrono::steady_clock::now();
+        const std::chrono::duration<double> frame_duration = now - last_frame;
+        last_frame = now;
+        const float dt = static_cast<float>(frame_duration.count());
+        frame_timing.recordFrame(frame_duration.count() * 1000.0);
+
+        DebugReadout readout;
+        readout.fb_width = window_width;
+        readout.fb_height = window_height;
+        readout.frame_count = frame_timing.frameCount();
+        readout.frame_ms = frame_timing.lastFrameMs();
+        readout.avg_frame_ms = frame_timing.avgFrameMs();
+        readout.max_frame_ms = frame_timing.maxFrameMs();
+        readout.fps = frame_timing.fps();
+        readout.eye = gui.getCamera();
+        readout.displacement = gui.getDisplacement();
+        readout.look = gui.look_;
+        readout.yaw = gui.yaw;
+        readout.pitch = gui.pitch;
+        readout.first_person = gui.fps_mode_;
+        readout.grounded = !gui.feet_above_ground &&
+                           jump_tracker.readout().state != JumpReadout::State::Airborne;
+        readout.ground_y = ground_y;
+        readout.vertical_speed = vertical_speed;
+        readout.jump = jump_tracker.readout();
+        readout.last_key = gui.last_key_name;
+        readout.last_move_blocked = gui.last_move_blocked;
+        readout.blocked_move_count = gui.blocked_move_count;
+        readout.draw_floor = draw_floor;
+        readout.terrain_triangles = draw_floor ? floor_faces.size() : 0;
+        readout.terrain_ebo_capacity = floor_ebo_capacity;
+        readout.cloud_triangles = cloud_faces.size();
+        readout.satellite_triangles = satelite_faces.size();
+        readout.sun_active = sun_active;
+        readout.sky_progress = time_diff;
+        readout.sky_time = time;
+        readout.gl_error_count = gl_error_count;
+        readout.last_gl_error = static_cast<unsigned int>(last_gl_error);
+        last_readout = readout;
+
+        if (gui.debug_overlay_visible && window_width > 0 && window_height > 0) {
+            if (!debug_overlay) {
+                debug_overlay = std::make_unique<DebugOverlay>();
+            }
+            debug_overlay->draw(window_width, window_height, readout);
+            for (GLenum err = glGetError(); err != GL_NO_ERROR; err = glGetError()) {
+                ++gl_error_count;
+                last_gl_error = err;
+            }
+        }
+
+        bool capture_now = gui.screenshot_requested;
+        gui.screenshot_requested = false;
+#ifndef _WIN32
+        if (g_screenshot_signal) {
+            g_screenshot_signal = 0;
+            capture_now = true;
+        }
+#endif
+        if (capture_now && window_width > 0 && window_height > 0) {
+            ++screenshot_index;
+            const std::string path = screenshot_dir + "/frame_" +
+                                     std::to_string(screenshot_index) + ".jpg";
+            if (saveFramebufferScreenshot(path, window_width, window_height)) {
+                std::cout << "SCREENSHOT " << path << std::endl;
+            } else {
+                std::cerr << "SCREENSHOT_FAILED " << path << std::endl;
+            }
+            if (debug_log_enabled) {
+                std::cout << formatDebugTelemetryLine(readout) << std::endl;
+            }
+        }
+
+        const bool overlay_toggled = (gui.debug_overlay_visible != previous_overlay_visible);
+        previous_overlay_visible = gui.debug_overlay_visible;
+        if (debug_log_enabled &&
+            (readout.frame_count == 1 || readout.frame_count % 60 == 0 || overlay_toggled)) {
+            std::cout << formatDebugTelemetryLine(readout) << std::endl;
+        }
 
         // Apply gravity to character ----------------------------------
-        t0 = t1;
-        t1 = std::chrono::system_clock::now().time_since_epoch();
-		
-		std::chrono::duration<double, std::milli> fp_ms = t1 - t0;
-
-		float dt = (float) (fp_ms.count() / 1000);
         time += .01f;
 
         // find the y of the nearest block underneath the player that exists
@@ -292,6 +439,7 @@ int main(int argc, char* argv[])
         } else if(max_y_under_player > 50.0f){
             max_y_under_player = 55.0f;
         }
+        ground_y = max_y_under_player;
         // std::cout << "the y of the nearest block underneath the player that exists is: " << max_y_under_player << std::endl;
 
 
@@ -322,14 +470,20 @@ int main(int argc, char* argv[])
             gui.feet_above_ground = false;
         }
 
-        if(gui.just_jumped){
+        const bool jumped_this_frame = gui.just_jumped;
+        if (jumped_this_frame) {
             gui.just_jumped = false;
+            jump_tracker.onTakeoff(gui.eye_.y);
             gui.eye_.y += 10.0f;
         }
 
         if (gui.eye_.y < max_y_under_player + 10.0f) {
             gui.eye_.y = max_y_under_player + 10.0f;
         }
+
+        jump_tracker.update(gui.fps_mode_, jumped_this_frame, gui.feet_above_ground, gui.eye_.y);
+        vertical_speed = dt > 0.0f ? (gui.eye_.y - previous_eye_y) / dt : 0.0f;
+        previous_eye_y = gui.eye_.y;
 
         // float zoom_speed_ = .5f;
         // if(gui.moving_forward){
@@ -342,6 +496,9 @@ int main(int argc, char* argv[])
 		glfwPollEvents();
 		glfwSwapBuffers(window);
         
+	}
+	if (debug_log_enabled && last_readout.frame_count > 0) {
+		std::cout << formatDebugTelemetryLine(last_readout) << std::endl;
 	}
 	glfwDestroyWindow(window);
 	glfwTerminate();
