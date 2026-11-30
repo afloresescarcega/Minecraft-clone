@@ -5,6 +5,7 @@
 #endif
 
 #include <GL/glew.h>
+#include <jpegio.h>
 #include "debug_overlay.h"
 
 #include <string>
@@ -28,6 +29,15 @@ struct MockGlState {
     std::size_t last_vbo_elements = 0;
     std::string assigned_attrib_name;
     int created_passes = 0;
+    GLenum read_buffer = 0;
+    GLenum pixel_store_pname = 0;
+    GLint pixel_store_param = 0;
+    GLenum read_format = 0;
+    GLenum read_type = 0;
+    GLsizei read_width = 0;
+    GLsizei read_height = 0;
+    bool save_jpeg_result = true;
+    std::string saved_path;
 };
 
 MockGlState& glState()
@@ -75,7 +85,36 @@ void glDrawArrays(GLenum mode, GLint /*first*/, GLsizei count)
     glState().last_draw_count = count;
 }
 
+void glReadBuffer(GLenum mode)
+{
+    glState().read_buffer = mode;
+}
+
+void glPixelStorei(GLenum pname, GLint param)
+{
+    glState().pixel_store_pname = pname;
+    glState().pixel_store_param = param;
+}
+
+void glReadPixels(GLint /*x*/, GLint /*y*/, GLsizei width, GLsizei height,
+                  GLenum format, GLenum type, void* /*pixels*/)
+{
+    glState().read_width = width;
+    glState().read_height = height;
+    glState().read_format = format;
+    glState().read_type = type;
+}
+
 } // extern "C"
+
+bool SaveJPEG(const std::string& filename,
+              int /*image_width*/,
+              int /*image_height*/,
+              const unsigned char* /*pixels*/)
+{
+    glState().saved_path = filename;
+    return glState().save_jpeg_result;
+}
 
 RenderDataInput::RenderDataInput() = default;
 RenderDataInput::~RenderDataInput() = default;
@@ -174,4 +213,26 @@ TEST_F(DebugOverlayGlTest, RestoresDisabledGlStateAfterDraw)
     EXPECT_FALSE(glState().depth_test);
     EXPECT_FALSE(glState().cull_face);
     EXPECT_FALSE(glState().blend);
+}
+
+TEST_F(DebugOverlayGlTest, SavesFramebufferScreenshotAndValidatesDimensions)
+{
+    EXPECT_FALSE(saveFramebufferScreenshot("/tmp/bad.jpg", 0, 600));
+    EXPECT_FALSE(saveFramebufferScreenshot("/tmp/bad.jpg", 800, 0));
+    EXPECT_TRUE(glState().saved_path.empty());
+
+    glState().save_jpeg_result = true;
+    EXPECT_TRUE(saveFramebufferScreenshot("/tmp/good.jpg", 4, 3));
+    EXPECT_EQ(glState().read_buffer, GL_BACK);
+    EXPECT_EQ(glState().pixel_store_pname, GL_PACK_ALIGNMENT);
+    EXPECT_EQ(glState().pixel_store_param, 1);
+    EXPECT_EQ(glState().read_width, 4);
+    EXPECT_EQ(glState().read_height, 3);
+    EXPECT_EQ(glState().read_format, GL_RGB);
+    EXPECT_EQ(glState().read_type, GL_UNSIGNED_BYTE);
+    EXPECT_EQ(glState().saved_path, "/tmp/good.jpg");
+
+    glState().save_jpeg_result = false;
+    EXPECT_FALSE(saveFramebufferScreenshot("/tmp/fail.jpg", 2, 2));
+    EXPECT_EQ(glState().saved_path, "/tmp/fail.jpg");
 }

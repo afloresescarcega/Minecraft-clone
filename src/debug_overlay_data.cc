@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace {
 
@@ -254,6 +255,18 @@ void appendTextLine(std::vector<glm::vec3>& vertices,
     }
 }
 
+void appendLine(std::vector<DebugOverlayLine>& lines,
+                const char* text,
+                DebugLineTone tone,
+                bool divider_before = false)
+{
+    DebugOverlayLine line;
+    line.text = text;
+    line.tone = tone;
+    line.divider_before = divider_before;
+    lines.push_back(std::move(line));
+}
+
 } // namespace
 
 DebugCliOptions parseDebugCliOptions(int argc, const char* const* argv)
@@ -287,9 +300,7 @@ bool shouldLogDebugTelemetry(bool enabled, std::size_t frame_count, bool overlay
 
 std::string buildScreenshotPath(const std::string& dir, std::size_t index)
 {
-    std::array<char, 512> buf{};
-    std::snprintf(buf.data(), buf.size(), "%s/frame_%zu.jpg", dir.c_str(), index);
-    return std::string(buf.data());
+    return dir + "/frame_" + std::to_string(index) + ".jpg";
 }
 
 void JumpTracker::onTakeoff(float eye_y)
@@ -389,63 +400,65 @@ std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readou
     const char* key_label = keyLabelOrDash(readout.input.last_key);
     std::array<char, 160> buf{};
 
-    lines.push_back({"DEBUG [F3 HIDE | J SHOT]", DebugLineTone::Muted, false});
+    appendLine(lines, "DEBUG [F3 HIDE | J SHOT]", DebugLineTone::Muted);
     if (warnings.empty()) {
-        lines.push_back({"STATUS: OK", DebugLineTone::Ok, false});
+        appendLine(lines, "STATUS: OK", DebugLineTone::Ok);
     } else {
-        lines.push_back({"WARN: " + joinTokens(warnings, " "), DebugLineTone::Warning, false});
+        const std::string warn_text = "WARN: " + joinTokens(warnings, " ");
+        appendLine(lines, warn_text.c_str(), DebugLineTone::Warning);
     }
 
     std::snprintf(buf.data(), buf.size(), "FB %dX%d  FPS %.1f  %.1fMS (MAX %.1f)  F#%zu",
                   readout.frame.fb_width, readout.frame.fb_height, readout.frame.fps,
                   effectiveAvgMs(readout.frame), effectiveMaxMs(readout.frame),
                   readout.frame.frame_count);
-    lines.push_back({buf.data(), DebugLineTone::Normal, true});
+    appendLine(lines, buf.data(), DebugLineTone::Normal, true);
 
     if (readout.input.last_move_blocked) {
         std::snprintf(buf.data(), buf.size(), "MODE %s  KEY %s  MOVE BLOCKED (#%zu)",
                       readout.camera.first_person ? "FPS" : "ORBIT",
                       key_label, readout.input.blocked_move_count);
-        lines.push_back({buf.data(), DebugLineTone::Warning, false});
+        appendLine(lines, buf.data(), DebugLineTone::Warning);
     } else {
         std::snprintf(buf.data(), buf.size(), "MODE %s  KEY %s  MOVE CLEAR",
                       readout.camera.first_person ? "FPS" : "ORBIT", key_label);
-        lines.push_back({buf.data(), DebugLineTone::Normal, false});
+        appendLine(lines, buf.data(), DebugLineTone::Normal);
     }
 
     std::snprintf(buf.data(), buf.size(), "EYE  %.2f, %.2f, %.2f  GND %.2f",
                   readout.camera.eye.x, readout.camera.eye.y, readout.camera.eye.z,
                   readout.physics.ground_y);
-    lines.push_back({buf.data(), DebugLineTone::Normal, false});
+    appendLine(lines, buf.data(), DebugLineTone::Normal);
 
     std::snprintf(buf.data(), buf.size(), "TRVL %.2f, %.2f, %.2f",
                   readout.camera.displacement.x, readout.camera.displacement.y,
                   readout.camera.displacement.z);
-    lines.push_back({buf.data(), DebugLineTone::Normal, false});
+    appendLine(lines, buf.data(), DebugLineTone::Normal);
 
     std::snprintf(buf.data(), buf.size(), "YAW %.1f  PITCH %.1f  LOOK %.2f,%.2f,%.2f",
                   wrapYawDegrees(readout.camera.yaw), readout.camera.pitch,
                   readout.camera.look.x, readout.camera.look.y, readout.camera.look.z);
-    lines.push_back({buf.data(), DebugLineTone::Normal, false});
+    appendLine(lines, buf.data(), DebugLineTone::Normal);
 
     std::snprintf(buf.data(), buf.size(), "GROUND %s  VY %.2f U/S",
                   groundStateLabel(readout.camera.first_person, readout.physics.grounded, true),
                   readout.physics.vertical_speed);
-    lines.push_back({buf.data(), DebugLineTone::Normal, false});
+    appendLine(lines, buf.data(), DebugLineTone::Normal);
 
-    lines.push_back({formatJumpOverlayLine(readout.physics.jump), DebugLineTone::Normal, false});
+    const std::string jump_line = formatJumpOverlayLine(readout.physics.jump);
+    appendLine(lines, jump_line.c_str(), DebugLineTone::Normal);
 
     std::snprintf(buf.data(), buf.size(), "TERRAIN %zu/%zu TRI  CLOUDS %zu TRI",
                   readout.scene.terrain_triangles, readout.scene.terrain_ebo_capacity,
                   readout.scene.cloud_triangles);
-    lines.push_back({buf.data(), DebugLineTone::Normal, true});
+    appendLine(lines, buf.data(), DebugLineTone::Normal, true);
 
     std::snprintf(buf.data(), buf.size(), "SKY %s %.0f%%  T %.2f  SAT %zu TRI",
                   readout.scene.sun_active ? "SUN" : "MOON",
                   readout.scene.sky_progress * 100.0f,
                   readout.scene.sky_time,
                   readout.scene.satellite_triangles);
-    lines.push_back({buf.data(), DebugLineTone::Normal, false});
+    appendLine(lines, buf.data(), DebugLineTone::Normal);
 
     return lines;
 }
@@ -453,7 +466,10 @@ std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readou
 std::string formatDebugTelemetryLine(const DebugReadout& readout)
 {
     const std::vector<std::string> warnings = evaluateDebugWarnings(readout);
-    const std::string status = warnings.empty() ? "OK" : ("WARN:" + joinTokens(warnings, ","));
+    std::string status = "OK";
+    if (!warnings.empty()) {
+        status = "WARN:" + joinTokens(warnings, ",");
+    }
     const std::string jump_str = formatJumpTelemetry(readout.physics.jump);
     std::array<char, 512> buf{};
 
@@ -560,11 +576,10 @@ std::vector<glm::vec3> buildDebugOverlayVertices(
     const auto width_f = static_cast<float>(width);
     const auto height_f = static_cast<float>(height);
     const auto preferred_scale = static_cast<float>(std::max(1, std::min(width / 520, 3)));
-    const float fit = std::min({
+    const float fit = std::min(
         preferred_scale,
-        width_f / (panel_width + 2.0f * margin),
-        height_f / (panel_height + 2.0f * margin),
-    });
+        std::min(width_f / (panel_width + 2.0f * margin),
+                 height_f / (panel_height + 2.0f * margin)));
     const OverlayCanvas canvas{
         1.0f / width_f,
         1.0f / height_f,

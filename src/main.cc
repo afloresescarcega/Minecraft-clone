@@ -19,7 +19,6 @@
 #include <glm/gtx/string_cast.hpp>
 #include <glm/gtx/io.hpp>
 #include <debuggl.h>
-#include <jpegio.h>
 
 #include "PerlinNoise.hpp"
 #include <chrono> // for gravity 
@@ -84,18 +83,6 @@ volatile std::sig_atomic_t& toggleOverlaySignalFlag()
 void handleScreenshotSignal(int) { screenshotSignalFlag() = 1; }
 void handleToggleOverlaySignal(int) { toggleOverlaySignalFlag() = 1; }
 #endif
-
-bool saveFramebufferScreenshot(const std::string& path, int width, int height)
-{
-	if (width <= 0 || height <= 0) {
-		return false;
-	}
-	std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 3);
-	glReadBuffer(GL_BACK);
-	glPixelStorei(GL_PACK_ALIGNMENT, 1);
-	glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-	return SaveJPEG(path, width, height, pixels.data());
-}
 
 } // namespace
 

@@ -78,6 +78,9 @@ TEST(DebugHelpersTest, TelemetryCadenceAndScreenshotPath)
     EXPECT_FALSE(shouldLogDebugTelemetry(true, 17, false));
 
     EXPECT_EQ(buildScreenshotPath("/tmp/ev", 3), "/tmp/ev/frame_3.jpg");
+
+    const std::string long_dir(600, 'a');
+    EXPECT_EQ(buildScreenshotPath(long_dir, 42), long_dir + "/frame_42.jpg");
 }
 
 TEST(JumpTrackerTest, TracksTakeoffPeakLandingAndCounter)

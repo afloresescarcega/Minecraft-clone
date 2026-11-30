@@ -5,6 +5,7 @@
 #include "render_pass.h"
 
 #include <memory>
+#include <string>
 
 class DebugOverlay {
 public:
@@ -14,5 +15,7 @@ public:
 private:
     std::unique_ptr<RenderPass> pass_;
 };
+
+bool saveFramebufferScreenshot(const std::string& path, int width, int height);
 
 #endif

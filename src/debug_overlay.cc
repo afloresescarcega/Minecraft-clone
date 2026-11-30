@@ -2,6 +2,7 @@
 
 #include "debug_overlay.h"
 
+#include <jpegio.h>
 #include <vector>
 
 namespace {
@@ -54,9 +55,6 @@ void DebugOverlay::draw(int width, int height, const DebugReadout& readout)
 
     const std::vector<DebugOverlayLine> lines = formatDebugOverlayLines(readout);
     const std::vector<glm::vec3> vertices = buildDebugOverlayVertices(width, height, lines);
-    if (vertices.empty()) {
-        return;
-    }
 
     const GLboolean depth_enabled = glIsEnabled(GL_DEPTH_TEST);
     const GLboolean cull_enabled = glIsEnabled(GL_CULL_FACE);
@@ -80,4 +78,16 @@ void DebugOverlay::draw(int width, int height, const DebugReadout& readout)
     if (!blend_enabled) {
         glDisable(GL_BLEND);
     }
+}
+
+bool saveFramebufferScreenshot(const std::string& path, int width, int height)
+{
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+    std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 3);
+    glReadBuffer(GL_BACK);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+    return SaveJPEG(path, width, height, pixels.data());
 }
