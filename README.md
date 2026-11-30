@@ -4,6 +4,14 @@
 
 A C++14/OpenGL Minecraft clone with procedural terrain and clouds, a day/night cycle, first-person movement, and an orbit camera.
 
+## Screenshots and video
+
+Select the terrain screenshot to watch the [18-second gameplay video](docs/media/minecraft-demo.mp4?raw=true).
+
+[![Flying above the procedural terrain](docs/media/flight.png)](docs/media/minecraft-demo.mp4?raw=true)
+
+![The running game with the debug overlay enabled](docs/media/debug-overlay.png)
+
 ## Build and run
 
 Requires CMake 3.14+, a C++14 compiler, OpenGL, GLM, libjpeg, GLEW, GLFW3, and `pkg-config`.
