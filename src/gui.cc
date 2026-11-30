@@ -254,7 +254,7 @@ float GUI::columnGroundHeight(const glm::vec3& position) const
 {
     const float feet = eye_.y - kPlayerEyeHeight + .001f;
     const auto column = glm::ivec3(glm::floor(position / kTileLen));
-    for (int y = static_cast<int>(45 / kTileLen); y >= 0; --y) {
+    for (auto y = static_cast<int>(45 / kTileLen); y >= 0; --y) {
         const auto top = static_cast<float>(y + 1) * kTileLen;
         if (top <= feet && cellSolid(column.x, y, column.z)) return top;
     }
@@ -379,12 +379,12 @@ void GUI::MousePosCallback(GLFWwindow* window, double mouse_x, double mouse_y)
 
 void GUI::MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
 {
-	GUI* gui = (GUI*)glfwGetWindowUserPointer(window);
+	const auto* gui = static_cast<const GUI*>(glfwGetWindowUserPointer(window));
 	gui->mouseButtonCallback(button, action, mods);
 }
 
 void GUI::MouseScrollCallback(GLFWwindow* window, double dx, double dy)
 {
-	GUI* gui = (GUI*)glfwGetWindowUserPointer(window);
+	const auto* gui = static_cast<const GUI*>(glfwGetWindowUserPointer(window));
 	gui->mouseScrollCallback(dx, dy);
 }
