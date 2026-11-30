@@ -273,7 +273,7 @@ int main(int argc, char* argv[])
         if (!glfwGetWindowAttrib(window, GLFW_FOCUSED)) gui.resetInput();
         gui.update(frame_duration.count());
         jump_tracker.update(gui.fps_mode_, jumped_this_frame, gui.feet_above_ground, gui.eye_.y);
-        time = std::fmod(gui.getCurrentPlayTime() / kSkyHalfCycleSeconds, 2.0);
+        time = static_cast<float>(std::fmod(gui.getCurrentPlayTime() / kSkyHalfCycleSeconds, 2.0));
         const float time_diff = time - std::floor(time);
         const bool sun_active = time < 1;
         const auto night = glm::vec3(0, 0, .14f);

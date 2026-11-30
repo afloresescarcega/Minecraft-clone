@@ -842,6 +842,28 @@ TEST_F(GUITest, OrbitMovementMovesCameraWithoutChangingWorld) {
     EXPECT_TRUE(gui.getDisplacement() == glm::dvec3(0));
 }
 
+TEST_F(GUITest, OrbitSpaceAndUpRiseIndependently) {
+    GUI gui(window, pn);
+    gui.keyCallback(GLFW_KEY_C, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_UP, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_RELEASE, 0);
+    float before = gui.center_.y;
+    gui.update(0.1);
+    EXPECT_GT(gui.center_.y, before) << "Up is still held after Space is released";
+
+    gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_UP, 0, GLFW_RELEASE, 0);
+    before = gui.center_.y;
+    gui.update(0.1);
+    EXPECT_GT(gui.center_.y, before) << "Space is still held after Up is released";
+
+    gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_RELEASE, 0);
+    before = gui.center_.y;
+    gui.update(0.1);
+    EXPECT_FLOAT_EQ(gui.center_.y, before);
+}
+
 TEST_F(GUITest, CloudMeshDoesNotRenderFacesInsideConnectedClouds) {
     GUI gui(window, pn);
     std::vector<glm::vec4> vertices;

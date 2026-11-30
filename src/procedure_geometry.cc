@@ -85,22 +85,27 @@ float terrain_surface_height(const glm::vec3& position, const PerlinNoise* pn)
     return kTileLen;
 }
 
+namespace {
+void append_floor_cell(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& faces,
+                       const glm::vec3& cell, const glm::vec3& offset, const PerlinNoise* pn)
+{
+    if (terrain_cell_solid(cell + offset, pn))
+        generate_geometry_helper(vertices, faces, glm::vec4(cell, 1), vertices.size());
+}
+}
+
 void create_floor(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& faces,
                   const glm::vec3& displacement, const PerlinNoise* pn)
 {
+    constexpr int columns = static_cast<int>(100 / kTileLen);
+    constexpr int layers = static_cast<int>(50 / kTileLen);
     const glm::vec3 offset = kTileLen * glm::floor(displacement / kTileLen);
     vertices.clear();
     faces.clear();
-    for (float z = 0; z < 100; z += kTileLen) {
-        for (float y = 0; y < 50; y += kTileLen) {
-            for (float x = 0; x < 100; x += kTileLen) {
-                const glm::vec3 cell(x, y, z);
-                if (terrain_cell_solid(cell + offset, pn)) {
-                    generate_geometry_helper(vertices, faces, glm::vec4(cell, 1), vertices.size());
-                }
-            }
-        }
-    }
+    for (int z = 0; z < columns; ++z)
+        for (int y = 0; y < layers; ++y)
+            for (int x = 0; x < columns; ++x)
+                append_floor_cell(vertices, faces, glm::vec3(x, y, z) * kTileLen, offset, pn);
 }
 
 bool TerrainMeshCache::update(const glm::vec3& origin)
@@ -133,10 +138,10 @@ void append_cloud_cell(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>
 void create_clouds(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& faces,
                    const glm::vec3& displacements, const PerlinNoise* pn)
 {
-    const auto width = static_cast<int>(2000.0f / kTileLen);
-    const auto height = static_cast<int>(50.0f / kTileLen);
+    constexpr auto width = static_cast<int>(2000.0f / kTileLen);
+    constexpr auto height = static_cast<int>(50.0f / kTileLen);
     std::vector<unsigned char> occupied(width * height * width, 0);
-    auto index = [width, height](int x, int y, int z) { return (z * height + y) * width + x; };
+    auto index = [](int x, int y, int z) { return (z * height + y) * width + x; };
     auto origin = [](int x, int y, int z) {
         return glm::vec4(-1000.0f + static_cast<float>(x) * kTileLen, 200.0f + static_cast<float>(y) * kTileLen,
                          -1000.0f + static_cast<float>(z) * kTileLen, 1.0f);
@@ -153,7 +158,7 @@ void create_clouds(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& fa
             }
         }
     }
-    auto solid = [width, height, &occupied, &index](int x, int y, int z) {
+    auto solid = [&occupied, &index](int x, int y, int z) {
         return x >= 0 && x < width && y >= 0 && y < height && z >= 0 && z < width
             && occupied[index(x, y, z)];
     };

@@ -40,6 +40,13 @@ GUI::~GUI() = default;
 
 namespace {
 
+// +1 when only the positive key is held, -1 for only the negative one, 0 otherwise.
+float axisInput(bool positive, bool negative)
+{
+    if (positive == negative) return 0.0f;
+    return positive ? 1.0f : -1.0f;
+}
+
 const char* keyDisplayName(int key)
 {
 	switch (key) {
@@ -66,7 +73,7 @@ const char* keyDisplayName(int key)
 
 } // namespace
 
-void GUI::keyCallback(int key, int scancode, int action, int mods)
+void GUI::keyCallback(int key, int /*scancode*/, int action, int /*mods*/)
 {
 
 	if (action == GLFW_PRESS) {
@@ -106,7 +113,7 @@ void GUI::mousePosCallback(double mouse_x, double mouse_y)
     last_x_ = current_x_;
     last_y_ = current_y_;
     current_x_ = static_cast<float>(mouse_x);
-    current_y_ = window_height_ - static_cast<float>(mouse_y);
+    current_y_ = static_cast<float>(window_height_ - mouse_y);
     if (!mouse_initialized_) {
         mouse_initialized_ = true;
         return;
@@ -120,11 +127,11 @@ void GUI::mousePosCallback(double mouse_x, double mouse_y)
     tangent_ = glm::normalize(glm::cross(look_, up_));
 }
 
-void GUI::mouseButtonCallback(int button, int action, int mods)
+void GUI::mouseButtonCallback(int /*button*/, int /*action*/, int /*mods*/)
 {
 }
 
-void GUI::mouseScrollCallback(double dx, double dy)
+void GUI::mouseScrollCallback(double /*dx*/, double /*dy*/)
 {
 }
 
@@ -139,7 +146,6 @@ void GUI::updateMatrices()
 	}
 
 	view_matrix_ = glm::lookAt(eye_, center_, up_);
-	light_position_ = glm::vec4(eye_, 1.0f);
 
 	aspect_ = static_cast<float>(view_width_) / view_height_;
 	projection_matrix_ =
@@ -194,8 +200,13 @@ bool GUI::blockedAt(const glm::vec3& eye) const
     for (int x = first.x; x <= last.x; ++x)
         for (int y = first.y; y <= last.y; ++y)
             for (int z = first.z; z <= last.z; ++z)
-                if (terrain_cell_solid(glm::vec3(x, y, z) * kTileLen, pn)) return true;
+                if (cellSolid(x, y, z)) return true;
     return false;
+}
+
+bool GUI::cellSolid(int x, int y, int z) const
+{
+    return terrain_cell_solid(glm::vec3(x, y, z) * kTileLen, pn);
 }
 
 void GUI::applyMovement(const glm::vec3& movement)
@@ -226,18 +237,22 @@ float GUI::getGroundHeight() const
 {
     float ground = kTileLen;
     const auto position = eye_ + world_origin_;
-    for (float dx : {-kPlayerWidth / 2, kPlayerWidth / 2}) {
-        for (float dz : {-kPlayerWidth / 2, kPlayerWidth / 2}) {
-            glm::vec3 cell = kTileLen * glm::floor((position + glm::vec3(dx, 0, dz)) / kTileLen);
-            for (cell.y = 45; cell.y >= 0; cell.y -= kTileLen) {
-                if (cell.y + kTileLen <= eye_.y - kPlayerEyeHeight + .001f && terrain_cell_solid(cell, pn)) {
-                    ground = std::max(ground, cell.y + kTileLen);
-                    break;
-                }
-            }
-        }
-    }
+    for (float dx : {-kPlayerWidth / 2, kPlayerWidth / 2})
+        for (float dz : {-kPlayerWidth / 2, kPlayerWidth / 2})
+            ground = std::max(ground, columnGroundHeight(position + glm::vec3(dx, 0, dz)));
     return ground;
+}
+
+// Top of the highest solid cell in this column that lies at or below the player's feet.
+float GUI::columnGroundHeight(const glm::vec3& position) const
+{
+    const float feet = eye_.y - kPlayerEyeHeight + .001f;
+    const auto column = glm::ivec3(glm::floor(position / kTileLen));
+    for (int y = static_cast<int>(45 / kTileLen); y >= 0; --y) {
+        const float top = static_cast<float>(y + 1) * kTileLen;
+        if (top <= feet && cellSolid(column.x, y, column.z)) return top;
+    }
+    return kTileLen;
 }
 
 void GUI::moveVertical(float distance)
@@ -265,7 +280,7 @@ bool GUI::captureWASDUPDOWN(int key, int action)
         return true;
     }
     if (key == GLFW_KEY_SPACE) {
-        if (!fps_mode_) held_[4] = action != GLFW_RELEASE;
+        if (!fps_mode_) held_[6] = action != GLFW_RELEASE;
         if (action == GLFW_PRESS && fps_mode_ && !feet_above_ground) {
             just_jumped = true;
             feet_above_ground = true;
@@ -288,9 +303,8 @@ void GUI::update(double seconds)
         forward = glm::normalize(forward);
     }
     const auto right = glm::normalize(glm::cross(forward, up_));
-    glm::vec3 direction = static_cast<float>(held_[0] - held_[1]) * forward +
-        static_cast<float>(held_[3] - held_[2]) * right;
-    if (!fps_mode_) direction += static_cast<float>(held_[4] - held_[5]) * up_;
+    glm::vec3 direction = axisInput(held_[0], held_[1]) * forward + axisInput(held_[3], held_[2]) * right;
+    if (!fps_mode_) direction += axisInput(held_[4] || held_[6], held_[5]) * up_;
     if (glm::length(direction) > 1) direction = glm::normalize(direction);
     moving_forward = glm::length(direction) > 0;
     if (!fps_mode_) {
@@ -305,7 +319,7 @@ void GUI::update(double seconds)
     if (moving_forward) last_move_blocked = false;
     bool blocked = false;
     const int steps = std::max(1, static_cast<int>(std::ceil(seconds * 120)));
-    const float dt = static_cast<float>(seconds / steps);
+    const auto dt = static_cast<float>(seconds / steps);
     for (int step = 0; step < steps; ++step) {
         for (int axis : {0, 2}) {
             glm::vec3 movement(0);
@@ -316,7 +330,7 @@ void GUI::update(double seconds)
         }
         if (held_[4] || held_[5]) {
             y_velocity = 0;
-            moveVertical(kMoveSpeed * dt * static_cast<float>(held_[4] - held_[5]));
+            moveVertical(kMoveSpeed * dt * axisInput(held_[4], held_[5]));
         } else {
             // Exact solution of dv/dt = -g - k v over dt, so the arc is frame-rate independent.
             constexpr float terminal = kGravity / kAirDrag;
