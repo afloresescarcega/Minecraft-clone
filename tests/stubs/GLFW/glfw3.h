@@ -10,6 +10,7 @@ typedef struct GLFWwindow GLFWwindow;
 // Key codes
 #define GLFW_KEY_ESCAPE 256
 #define GLFW_KEY_F3 292
+#define GLFW_KEY_F4 293
 #define GLFW_KEY_J 74
 #define GLFW_KEY_W 87
 #define GLFW_KEY_A 65

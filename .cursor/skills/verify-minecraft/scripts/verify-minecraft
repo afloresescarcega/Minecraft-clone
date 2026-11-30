@@ -18,6 +18,11 @@ Commands:
   capture RUN_DIR [LABEL]                      Save a real rendered framebuffer JPEG via SIGUSR1
   toggle-overlay RUN_DIR                       Toggle the F3 debug overlay via SIGUSR2
   stop RUN_DIR                                 Stop app if running, clean temp bundle, retain evidence
+  input-check                                  (macOS) Build the input driver and check it may post events
+  input RUN_DIR hold KEY SECONDS               (macOS) Hold a key with real HID events (focuses the game)
+  input RUN_DIR tap KEY                        (macOS) Press and release a key
+  input RUN_DIR mouse DX DY [STEPS]            (macOS) Move the mouse by DX,DY points (+x right, +y down)
+                                               KEY: w a s d c j space up down left right esc f3 f4
 EOF
   exit 2
 }
@@ -66,6 +71,35 @@ if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: An
 ' "$target_pid" 2>/dev/null
 }
 
+input_driver="$build_dir/verify-input/input-driver"
+input_source="$root/.cursor/skills/verify-minecraft/scripts/input-driver.swift"
+
+ensure_input_driver() {
+  [[ "$(uname -s)" == Darwin ]] || { echo "input requires macOS" >&2; return 1; }
+  if [[ ! -x "$input_driver" || "$input_source" -nt "$input_driver" ]]; then
+    command -v swiftc >/dev/null 2>&1 || { echo "swiftc not found; install Xcode Command Line Tools" >&2; return 1; }
+    mkdir -p "$(dirname "$input_driver")"
+    swiftc -O "$input_source" -o "$input_driver" >/dev/null 2>&1 \
+      || { echo "failed to compile $input_source" >&2; return 1; }
+  fi
+}
+
+host_app() {
+  # Name the GUI app whose Accessibility grant applies to this shell (the first .app ancestor).
+  local p=$$ comm
+  while [[ "$p" -gt 1 ]]; do
+    comm=$(ps -o comm= -p "$p" 2>/dev/null || true)
+    if [[ "$comm" == *.app/* ]]; then
+      local app_path="${comm%%.app/*}.app"
+      printf '%s\n' "${app_path##*/}"
+      return
+    fi
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    [[ -n "$p" ]] || break
+  done
+  printf 'the terminal or editor running this shell\n'
+}
+
 cmd="${1:-}"
 case "$cmd" in
   new)
@@ -82,7 +116,21 @@ case "$cmd" in
     printf 'Built %s\n' "$build_dir/bin/minecraft"
     exit 0
     ;;
-  start|status|capture|toggle-overlay|stop) ;;
+  input-check)
+    ensure_input_driver
+    if "$input_driver" check; then exit 0; fi
+    host=$(host_app)
+    cat >&2 <<HELP
+Grant input access, then retry:
+  1. System Settings > Privacy & Security > Accessibility
+     (newer macOS: "Device Control and Data Access").
+  2. Enable "$host" (use + to add it from /Applications if missing).
+  3. Quit and reopen "$host"; macOS applies the grant only at app launch.
+Without this, keyboard/mouse steps of the movement pass must be reported as unverified.
+HELP
+    exit 1
+    ;;
+  start|status|capture|toggle-overlay|stop|input) ;;
   *) usage ;;
 esac
 
@@ -269,6 +317,12 @@ PLIST
     owns_process || { echo "Game is not running for $run" >&2; exit 1; }
     kill -USR2 "$pid"
     printf 'Toggled debug overlay for PID %s\n' "$pid"
+    ;;
+
+  input)
+    owns_process || { echo "Game is not running for $run" >&2; exit 1; }
+    ensure_input_driver
+    exec "$input_driver" "$pid" "$@"
     ;;
 
   stop)

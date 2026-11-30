@@ -27,7 +27,7 @@
 PerlinNoise *pn = new PerlinNoise(3000);
 
 int window_width = 800, window_height = 600;
-const std::string window_title = "Skinning";
+const std::string window_title = "Minecraft";
 
 const char* vertex_shader =
 #include "shaders/default.vert"
@@ -132,7 +132,7 @@ int main(int argc, char* argv[])
 	std::signal(SIGUSR2, handleToggleOverlaySignal);
 #endif
 
-    const std::string build_info = std::string("BUILD WORLD-MESH-V3 ") + __DATE__ + " " + __TIME__
+    const std::string build_info = std::string("BUILD WORLD-MESH-V4 ") + __DATE__ + " " + __TIME__
         + " source=" + MINECRAFT_SOURCE_DIR + " executable=" + argv[0];
     DebugLog debug_log(argv[0], cli_options.debug_log, build_info, std::cout);
 
@@ -140,19 +140,17 @@ int main(int argc, char* argv[])
     glfwSetInputMode(window, GLFW_CURSOR, cli_options.free_cursor ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
 
 	GUI gui(window, pn);
-    if (cli_options.free_cursor) {
-        double x;
-        double y;
-        glfwGetCursorPos(window, &x, &y);
-        gui.current_x_ = static_cast<float>(x);
-        gui.current_y_ = static_cast<float>(gui.window_height_ - y);
-    }
+    // The first motion event sets the mouse baseline. With a disabled cursor, GLFW folds
+    // its recentering warp into that event, so it must not be treated as a look delta.
+
 	gui.debug_overlay_visible = cli_options.debug_overlay;
 	GLuint floor_vao;
 	glGenVertexArrays(1, (GLuint*)&floor_vao);
 
-	std::vector<glm::vec4> floor_vertices;
-	std::vector<glm::uvec3> floor_faces;
+    TerrainMeshCache terrain(pn);
+    terrain.update(gui.getWorldOrigin());
+    const auto& floor_vertices = terrain.vertices();
+    const auto& floor_faces = terrain.faces();
 
     std::vector<glm::vec4> cloud_vertices;
 	std::vector<glm::uvec3> cloud_faces;
@@ -207,10 +205,10 @@ int main(int argc, char* argv[])
 	bool draw_cylinder = true;
 
     // Then draw floor.
-    world_displace_copy = gui.getDisplacement();
+    world_displace_copy = gui.getWorldOrigin();
 
     // Floor render pass
-    create_floor(floor_vertices, floor_faces, gui.getDisplacement(), pn);
+
 
     RenderDataInput floor_pass_input;
     floor_pass_input.assign(0, "vertex_position", floor_vertices.data(), floor_vertices.size(), 4, GL_FLOAT);
@@ -226,6 +224,10 @@ int main(int argc, char* argv[])
 
     std::vector<glm::uvec3> visible_cloud_faces;
 
+    const auto cloud_model = make_uniform<glm::mat4>("model", [&gui]() {
+        return glm::translate(glm::mat4(1), -gui.getWorldOrigin());
+    });
+    const auto cloud_origin = make_uniform<glm::vec3>("world_displacement", []() { return glm::vec3(0); });
     // Clouds render pass
     create_clouds(cloud_vertices, cloud_faces, gui.getDisplacement(), pn);
     RenderDataInput clouds_pass_input;
@@ -234,7 +236,7 @@ int main(int argc, char* argv[])
     RenderPass clouds_pass(-1,
             clouds_pass_input,
             { vertex_shader, geometry_shader, cloud_fragment_shader},
-            { floor_model, std_view, std_proj, std_light, std_world_dis },
+            { cloud_model, std_view, std_proj, std_light, cloud_origin },
             { "fragment_color" }
             );
 
@@ -253,9 +255,6 @@ int main(int argc, char* argv[])
     std::unique_ptr<DebugOverlay> debug_overlay;
     FrameTimingTracker frame_timing;
     JumpTracker jump_tracker;
-    float previous_eye_y = gui.eye_.y;
-    float vertical_speed = 0.0f;
-    float ground_y = 5.0f;
     std::size_t gl_error_count = 0;
     GLenum last_gl_error = GL_NO_ERROR;
     bool previous_overlay_visible = gui.debug_overlay_visible;
@@ -263,7 +262,27 @@ int main(int argc, char* argv[])
     DebugReadout last_readout{};
     last_frame = std::chrono::steady_clock::now();
 
-	while (!glfwWindowShouldClose(window)) {
+    while (!glfwWindowShouldClose(window)) {
+        glfwPollEvents();
+        const auto now = std::chrono::steady_clock::now();
+        const std::chrono::duration<double> frame_duration = now - last_frame;
+        last_frame = now;
+        frame_timing.recordFrame(frame_duration.count() * 1000.0);
+        const bool jumped_this_frame = gui.just_jumped;
+        if (jumped_this_frame) jump_tracker.onTakeoff(gui.eye_.y);
+        if (!glfwGetWindowAttrib(window, GLFW_FOCUSED)) gui.resetInput();
+        gui.update(frame_duration.count());
+        jump_tracker.update(gui.fps_mode_, jumped_this_frame, gui.feet_above_ground, gui.eye_.y);
+        time = static_cast<float>(std::fmod(gui.getCurrentPlayTime() / kSkyHalfCycleSeconds, 2.0));
+        const float time_diff = time - std::floor(time);
+        const bool sun_active = time < 1;
+        const auto night = glm::vec3(0, 0, .14f);
+        const auto day = glm::vec3(.52f, .8f, .92f);
+        const auto sky_color = sun_active ? glm::mix(night, day, time_diff) : glm::mix(day, night, time_diff);
+        glClearColor(sky_color.x, sky_color.y, sky_color.z, 1);
+        glfwGetWindowSize(window, &gui.window_width_, &gui.window_height_);
+        gui.view_width_ = std::max(1, gui.window_width_);
+        gui.view_height_ = std::max(1, gui.window_height_);
 #ifndef _WIN32
 		if (toggleOverlaySignalFlag()) {
 			toggleOverlaySignalFlag() = 0;
@@ -286,13 +305,11 @@ int main(int argc, char* argv[])
 		gui.updateMatrices();
 		mats = gui.getMatrixPointers();
 
-        world_displace_copy = gui.getDisplacement();
-		// Then draw floor.
-        create_floor(floor_vertices, floor_faces, gui.getDisplacement(), pn);
-
-        // Floor render pass
-        floor_pass.updateVBO(0, floor_vertices.data(), floor_vertices.size());
-        floor_pass.updateIndex(floor_faces);
+        world_displace_copy = gui.getWorldOrigin();
+        if (terrain.update(world_displace_copy)) {
+            floor_pass.updateVBO(0, floor_vertices.data(), floor_vertices.size());
+            floor_pass.updateIndex(floor_faces);
+        }
 		if (draw_floor) {
 			floor_pass.setup();
 			// Draw our triangles.
@@ -310,7 +327,8 @@ int main(int argc, char* argv[])
         // Cloud color is uniform white, so alpha compositing is order independent.
         // Keep opaque depth testing, but never let translucent clouds occlude each other.
         CHECK_GL_ERROR(glDepthMask(GL_FALSE));
-        cull_cloud_faces(cloud_vertices, cloud_faces, *mats.projection * *mats.view, visible_cloud_faces);
+        cull_cloud_faces(cloud_vertices, cloud_faces, *mats.projection * *mats.view *
+            glm::translate(glm::mat4(1), -gui.getWorldOrigin()), visible_cloud_faces);
         clouds_pass.updateIndex(visible_cloud_faces);
         clouds_pass.setup();
         // Draw our triangles.
@@ -320,33 +338,17 @@ int main(int argc, char* argv[])
 
         CHECK_GL_ERROR(glDepthMask(GL_TRUE));
 
-        float time_diff = time - floor(time);
-        const bool sun_active = fmod(floor(time), 2.0) == 0.0;
-        glm::vec3 sky_color = glm::vec3(1.0f);
-        if(sun_active){
-            sky_color = glm::mix(glm::vec3(0.0f, 0.0f, .14f), glm::vec3(.52f, .8f, .92f), time_diff);
-        } else {
-            sky_color = glm::mix(glm::vec3(.52f, .8f, .92f), glm::vec3(0.0f, 0.0f, .14f),time_diff);
-        }
-        glClearColor(sky_color.x, sky_color.y, sky_color.z, 1.0f);
-
-        const auto now = std::chrono::steady_clock::now();
-        const std::chrono::duration<double> frame_duration = now - last_frame;
-        last_frame = now;
-        const auto dt = static_cast<float>(frame_duration.count());
-        frame_timing.recordFrame(frame_duration.count() * 1000.0);
-
         const DebugReadout readout{
             {window_width, window_height, frame_timing.frameCount(), frame_timing.lastFrameMs(),
              frame_timing.avgFrameMs(), frame_timing.maxFrameMs(), frame_timing.fps()},
             {gui.getCamera(), gui.getDisplacement(), gui.look_, gui.yaw, gui.pitch, gui.fps_mode_},
             {!gui.feet_above_ground && jump_tracker.readout().state != JumpReadout::State::Airborne,
-             ground_y, vertical_speed, jump_tracker.readout()},
+             gui.getGroundHeight(), gui.y_velocity, jump_tracker.readout()},
             {gui.last_key_name, gui.last_move_blocked, gui.blocked_move_count},
             {draw_floor, draw_floor ? floor_faces.size() : 0, floor_faces.size(),
              visible_cloud_faces.size(), satelite_faces.size(), sun_active, time_diff, time,
              gl_error_count, static_cast<unsigned int>(last_gl_error),
-             terrain_mesh_fingerprint(floor_vertices, floor_faces), cloud_faces.size()},
+             terrain.fingerprint(), cloud_faces.size()},
         };
         last_readout = readout;
 
@@ -354,7 +356,7 @@ int main(int argc, char* argv[])
             if (!debug_overlay) {
                 debug_overlay = std::make_unique<DebugOverlay>();
             }
-            debug_overlay->draw(window_width, window_height, readout);
+            debug_overlay->draw(window_width, window_height, readout, gui.debug_overlay_compact);
             for (GLenum err = glGetError(); err != GL_NO_ERROR; err = glGetError()) {
                 ++gl_error_count;
                 last_gl_error = err;
@@ -387,91 +389,6 @@ int main(int argc, char* argv[])
             debug_log.write(readout);
         }
 
-        // Apply gravity to character ----------------------------------
-        time += .01f;
-
-        // find the y of the nearest block underneath the player that exists
-        float max_y_under_player =  kTileLen * floor(gui.eye_.y/kTileLen) - 7.5f;
-        // std::cout << "actual y: " << gui.eye_.y << "floored: " << max_y_under_player << std::endl; 
-        for(float i = kTileLen * floor(gui.eye_.y/kTileLen) - 7.5f; i > 0.0f; i -= kTileLen) {
-            // if block exists, capture it's y and break loop
-            float x = gui.eye_.x;
-            float y = i;
-            float z = gui.eye_.z;
-            float d_x = world_displace_copy[0];
-            float d_y = world_displace_copy[1];
-            float d_z = world_displace_copy[2];
-            double height = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) y + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
-            if(height > 0.0f) { // - kTileLen and offset because that's how the 
-                // block exists,
-                max_y_under_player = y + kTileLen;
-                break;
-            }
-
-            if(i == 0.0f){
-                max_y_under_player = -999999;
-            }
-        }
-        if(max_y_under_player < 5.0f){
-            max_y_under_player = 5.0f;  
-        } else if(max_y_under_player > 50.0f){
-            max_y_under_player = 55.0f;
-        }
-        ground_y = max_y_under_player;
-        // std::cout << "the y of the nearest block underneath the player that exists is: " << max_y_under_player << std::endl;
-
-
-        if(gui.eye_.y > max_y_under_player + 10.0f){
-            float d_x = world_displace_copy[0];
-            float d_y = world_displace_copy[1];
-            float d_z = world_displace_copy[2];
-            float x = kTileLen* floor(gui.eye_[0]/kTileLen);
-            float eye_y  = kTileLen* floor(gui.eye_[1]/kTileLen);
-            float feet_y = kTileLen* floor((gui.eye_[1] - kTileLen)/kTileLen);
-            float z = kTileLen* floor(gui.eye_[2]/kTileLen);
-
-            double top_height    = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) eye_y  + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
-            double bottom_height = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) feet_y + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
-
-            if (feet_y < 55.0 && (top_height > 0.0 || bottom_height > 0.0)) {
-            } else {
-                //std::cout << -9.8 * 250 * (dt) * (dt) << std::endl;
-                gui.eye_.y += -9.8 * 250 * (dt) * (dt);
-                gui.feet_above_ground = true;
-            }
-
-            //std::cout << "*******" << std::endl;
-            //std::cout << max_y_under_player << std::endl;
-            //std::cout << gui.eye_.y << std::endl;
-            //std::cout << "*******" << std::endl;
-        } else {
-            gui.feet_above_ground = false;
-        }
-
-        const bool jumped_this_frame = gui.just_jumped;
-        if (jumped_this_frame) {
-            gui.just_jumped = false;
-            jump_tracker.onTakeoff(gui.eye_.y);
-            gui.eye_.y += 10.0f;
-        }
-
-        if (gui.eye_.y < max_y_under_player + 10.0f) {
-            gui.eye_.y = max_y_under_player + 10.0f;
-        }
-
-        jump_tracker.update(gui.fps_mode_, jumped_this_frame, gui.feet_above_ground, gui.eye_.y);
-        vertical_speed = dt > 0.0f ? (gui.eye_.y - previous_eye_y) / dt : 0.0f;
-        previous_eye_y = gui.eye_.y;
-
-        // float zoom_speed_ = .5f;
-        // if(gui.moving_forward){
-        //     gui.displacement_ += zoom_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * gui.look_;
-        //     gui.eye_ += zoom_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * gui.look_;
-        // }
-        // end of gravity code -----------------------------------------
-
-		// Poll and swap.
-		glfwPollEvents();
 		glfwSwapBuffers(window);
         
 	}

@@ -101,6 +101,26 @@ protected:
         pn = new PerlinNoise(12345);
     }
 
+    void faceWall(GUI& gui, int key) {
+        const glm::vec3 direction = key == GLFW_KEY_W ? glm::vec3(0,0,-1) :
+            key == GLFW_KEY_S ? glm::vec3(0,0,1) :
+            key == GLFW_KEY_A ? glm::vec3(-1,0,0) : glm::vec3(1,0,0);
+        for (float y = 5; y < 45; y += kTileLen) {
+            for (float x = 10; x < 90; x += kTileLen) {
+                for (float z = 10; z < 90; z += kTileLen) {
+                    const glm::vec3 cell(x,y,z);
+                    if (terrain_cell_solid(cell, pn) && !terrain_cell_solid(cell - direction * kTileLen, pn)) {
+                        gui.eye_ = cell + glm::vec3(2.5f,kPlayerEyeHeight,2.5f) -
+                            direction * (2.5f + kPlayerWidth / 2 + .01f);
+                        gui.look_ = {0,0,-1};
+                        return;
+                    }
+                }
+            }
+        }
+        FAIL() << "No wall fixture found";
+    }
+
     void TearDown() override {
         delete window;
         delete pn;
@@ -223,6 +243,7 @@ TEST_F(GUITest, GetCurrentPlayTime) {
 TEST_F(GUITest, EscapeKeyClosesWindow) {
     GUI gui(window, pn);
     gui.keyCallback(GLFW_KEY_ESCAPE, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
     EXPECT_TRUE(window->should_close);
 }
 
@@ -230,14 +251,15 @@ TEST_F(GUITest, CKeyTogglesFPSMode) {
     GUI gui(window, pn);
     bool initial_fps_mode = gui.fps_mode_;
     gui.keyCallback(GLFW_KEY_C, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
     EXPECT_EQ(gui.fps_mode_, !initial_fps_mode);
 }
 
-TEST_F(GUITest, CKeyTogglesFPSModeOnRepeat) {
+TEST_F(GUITest, CKeyDoesNotToggleFPSModeOnRepeat) {
     GUI gui(window, pn);
     bool initial_fps_mode = gui.fps_mode_;
     gui.keyCallback(GLFW_KEY_C, 0, GLFW_REPEAT, 0);
-    EXPECT_EQ(gui.fps_mode_, !initial_fps_mode);
+    EXPECT_EQ(gui.fps_mode_, initial_fps_mode);
 }
 
 TEST_F(GUITest, CKeyDoesNotToggleOnRelease) {
@@ -257,6 +279,7 @@ TEST_F(GUITest, WKeyMovesForwardInFPSMode) {
     glm::vec3 initial_eye = gui.eye_;
 
     gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
 
     EXPECT_NE(gui.eye_.z, initial_eye.z);
 }
@@ -270,6 +293,7 @@ TEST_F(GUITest, SKeyMovesBackwardInFPSMode) {
     glm::vec3 initial_eye = gui.eye_;
 
     gui.keyCallback(GLFW_KEY_S, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
 
     EXPECT_NE(gui.eye_.z, initial_eye.z);
 }
@@ -283,6 +307,7 @@ TEST_F(GUITest, AKeyStrafesLeftInFPSMode) {
     glm::vec3 initial_eye = gui.eye_;
 
     gui.keyCallback(GLFW_KEY_A, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
 
     EXPECT_NE(gui.eye_.x, initial_eye.x);
 }
@@ -296,6 +321,7 @@ TEST_F(GUITest, DKeyStrafesRightInFPSMode) {
     glm::vec3 initial_eye = gui.eye_;
 
     gui.keyCallback(GLFW_KEY_D, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
 
     EXPECT_NE(gui.eye_.x, initial_eye.x);
 }
@@ -306,8 +332,9 @@ TEST_F(GUITest, SpaceKeyJumpInFPSMode) {
     gui.feet_above_ground = false;
 
     gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
 
-    EXPECT_TRUE(gui.just_jumped);
+    EXPECT_GT(gui.y_velocity, 0);
     EXPECT_TRUE(gui.feet_above_ground);
 }
 
@@ -318,6 +345,7 @@ TEST_F(GUITest, SpaceKeyDoesNotJumpWhenAlreadyInAir) {
     gui.just_jumped = false;
 
     gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
 
     EXPECT_FALSE(gui.just_jumped);
 }
@@ -326,11 +354,13 @@ TEST_F(GUITest, DownKeyInFPSMode) {
     GUI gui(window, pn);
     gui.fps_mode_ = true;
 
+    gui.eye_.y = 65;
     bool result = gui.captureWASDUPDOWN(GLFW_KEY_DOWN, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     EXPECT_TRUE(result);
     EXPECT_TRUE(gui.feet_above_ground);
-    EXPECT_FLOAT_EQ(gui.y_velocity, 6.5f);
+    EXPECT_FLOAT_EQ(gui.y_velocity, 0.0f);
 }
 
 TEST_F(GUITest, UpKeyInFPSMode) {
@@ -339,6 +369,7 @@ TEST_F(GUITest, UpKeyInFPSMode) {
     glm::vec3 initial_eye = gui.eye_;
 
     bool result = gui.captureWASDUPDOWN(GLFW_KEY_UP, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     EXPECT_TRUE(result);
     EXPECT_NE(gui.eye_.y, initial_eye.y);
@@ -352,6 +383,7 @@ TEST_F(GUITest, MovingForwardFlagSet) {
     gui.tangent_ = glm::vec3(1.0f, 0.0f, 0.0f);
 
     gui.captureWASDUPDOWN(GLFW_KEY_W, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     EXPECT_TRUE(gui.moving_forward);
 }
@@ -359,6 +391,7 @@ TEST_F(GUITest, MovingForwardFlagSet) {
 // Mouse callback tests
 TEST_F(GUITest, MousePosCallbackUpdatesPosition) {
     GUI gui(window, pn);
+    gui.mousePosCallback(0, 0);
     gui.current_x_ = 100.0f;
     gui.current_y_ = 200.0f;
 
@@ -372,6 +405,7 @@ TEST_F(GUITest, MousePosCallbackUpdatesPosition) {
 
 TEST_F(GUITest, MousePosCallbackUpdatesYaw) {
     GUI gui(window, pn);
+    gui.mousePosCallback(0, 0);
     gui.current_x_ = 100.0f;
     gui.current_y_ = 100.0f;
     gui.yaw = 0.0f;  // Initialize yaw
@@ -384,6 +418,7 @@ TEST_F(GUITest, MousePosCallbackUpdatesYaw) {
 
 TEST_F(GUITest, MousePosCallbackUpdatesPitch) {
     GUI gui(window, pn);
+    gui.mousePosCallback(0, 0);
     gui.current_x_ = 100.0f;
     gui.current_y_ = 100.0f;
     gui.pitch = 0.0f;
@@ -395,6 +430,7 @@ TEST_F(GUITest, MousePosCallbackUpdatesPitch) {
 
 TEST_F(GUITest, MousePosCallbackClampsPitch) {
     GUI gui(window, pn);
+    gui.mousePosCallback(0, 0);
     gui.current_x_ = 100.0f;
     gui.current_y_ = 100.0f;
     gui.pitch = 88.0f;
@@ -408,6 +444,7 @@ TEST_F(GUITest, MousePosCallbackClampsPitch) {
 
 TEST_F(GUITest, MousePosCallbackUpdatesLookVector) {
     GUI gui(window, pn);
+    gui.mousePosCallback(0, 0);
     gui.current_x_ = 100.0f;
     gui.current_y_ = 100.0f;
     gui.yaw = 0.0f;
@@ -422,6 +459,7 @@ TEST_F(GUITest, MousePosCallbackUpdatesLookVector) {
 
 TEST_F(GUITest, MousePosCallbackUpdatesTangent) {
     GUI gui(window, pn);
+    gui.mousePosCallback(0, 0);
     gui.current_x_ = 100.0f;
     gui.current_y_ = 100.0f;
     gui.yaw = 0.0f;
@@ -458,6 +496,7 @@ TEST_F(GUITest, StaticMousePosCallback) {
     GUI gui(window, pn);
     ASSERT_NE(g_mouse_pos_callback, nullptr);
 
+    gui.mousePosCallback(0, 0);
     gui.current_x_ = 100.0f;
     gui.current_y_ = 100.0f;
 
@@ -483,19 +522,11 @@ TEST_F(GUITest, StaticMouseScrollCallback) {
 // Collision detection tests
 TEST_F(GUITest, CollisionPreventsMovementThroughBlocks) {
     GUI gui(window, pn);
-    gui.fps_mode_ = true;
-    // Position at a height where collision should occur
-    gui.eye_ = glm::vec3(50.0f, 50.0f, 50.0f);
-    gui.look_ = glm::vec3(0.0f, 0.0f, -1.0f);
-    gui.tangent_ = glm::vec3(1.0f, 0.0f, 0.0f);
-    glm::vec3 initial_eye = gui.eye_;
-
-    // Try to move forward
-    gui.captureWASDUPDOWN(GLFW_KEY_W, GLFW_PRESS);
-
-    // Movement should be blocked or altered due to collision
-    // The actual behavior depends on octaveNoise implementation
-    EXPECT_TRUE(true); // Test completes without crash
+    faceWall(gui, GLFW_KEY_W);
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
+    EXPECT_TRUE(gui.last_move_blocked);
+    EXPECT_DOUBLE_EQ(gui.getDisplacement().z, 0);
 }
 
 // Edge case tests
@@ -536,6 +567,7 @@ TEST_F(GUITest, SpaceKeyInNonFPSMode) {
     glm::vec3 initial_center = gui.center_;
 
     gui.captureWASDUPDOWN(GLFW_KEY_SPACE, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     EXPECT_NE(gui.center_.y, initial_center.y);
 }
@@ -546,6 +578,7 @@ TEST_F(GUITest, DownKeyInNonFPSMode) {
     glm::vec3 initial_center = gui.center_;
 
     gui.captureWASDUPDOWN(GLFW_KEY_DOWN, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     EXPECT_NE(gui.center_.y, initial_center.y);
 }
@@ -556,6 +589,7 @@ TEST_F(GUITest, UpKeyInNonFPSMode) {
     glm::vec3 initial_center = gui.center_;
 
     gui.captureWASDUPDOWN(GLFW_KEY_UP, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     EXPECT_NE(gui.center_.y, initial_center.y);
 }
@@ -568,6 +602,7 @@ TEST_F(GUITest, BoundaryWrappingXLow) {
     gui.tangent_ = glm::vec3(0.0f, 0.0f, 1.0f);
 
     gui.captureWASDUPDOWN(GLFW_KEY_W, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     // Eye should wrap to ~50.0f
     EXPECT_GT(gui.eye_.x, 45.0f);
@@ -581,6 +616,7 @@ TEST_F(GUITest, BoundaryWrappingXHigh) {
     gui.tangent_ = glm::vec3(0.0f, 0.0f, -1.0f);
 
     gui.captureWASDUPDOWN(GLFW_KEY_W, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     // Eye should wrap to ~45.0f
     EXPECT_LT(gui.eye_.x, 50.0f);
@@ -594,6 +630,7 @@ TEST_F(GUITest, BoundaryWrappingZLow) {
     gui.tangent_ = glm::vec3(1.0f, 0.0f, 0.0f);
 
     gui.captureWASDUPDOWN(GLFW_KEY_W, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     // Eye should wrap to ~50.0f
     EXPECT_GT(gui.eye_.z, 45.0f);
@@ -607,6 +644,7 @@ TEST_F(GUITest, BoundaryWrappingZHigh) {
     gui.tangent_ = glm::vec3(1.0f, 0.0f, 0.0f);
 
     gui.captureWASDUPDOWN(GLFW_KEY_W, GLFW_PRESS);
+    gui.update(1.0 / 30.0);
 
     // Eye should wrap to ~45.0f
     EXPECT_LT(gui.eye_.z, 50.0f);
@@ -620,6 +658,7 @@ TEST_F(GUITest, UnknownKeyReturnsCorrectly) {
 
 TEST_F(GUITest, MouseMovementVerySmallDelta) {
     GUI gui(window, pn);
+    gui.mousePosCallback(0, 0);
     gui.current_x_ = 100.0f;
     gui.current_y_ = 100.0f;
 
@@ -639,6 +678,7 @@ TEST_F(GUITest, F3KeyTogglesDebugOverlayOnlyOnPress) {
     EXPECT_FALSE(gui.debug_overlay_visible);
 
     gui.keyCallback(GLFW_KEY_F3, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
     EXPECT_TRUE(gui.debug_overlay_visible);
     EXPECT_STREQ(gui.last_key_name, "F3");
 
@@ -649,6 +689,7 @@ TEST_F(GUITest, F3KeyTogglesDebugOverlayOnlyOnPress) {
     EXPECT_TRUE(gui.debug_overlay_visible);
 
     gui.keyCallback(GLFW_KEY_F3, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
     EXPECT_FALSE(gui.debug_overlay_visible);
 }
 
@@ -657,6 +698,7 @@ TEST_F(GUITest, JKeyRequestsScreenshotOnRelease) {
     EXPECT_FALSE(gui.screenshot_requested);
 
     gui.keyCallback(GLFW_KEY_J, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
     EXPECT_FALSE(gui.screenshot_requested);
     EXPECT_STREQ(gui.last_key_name, "J");
 
@@ -665,31 +707,18 @@ TEST_F(GUITest, JKeyRequestsScreenshotOnRelease) {
 }
 
 TEST_F(GUITest, CollisionUpdatesBlockedMoveTelemetry) {
-    GUI gui(window, pn);
-    gui.fps_mode_ = true;
-    gui.look_ = glm::vec3(0.0f, 0.0f, -1.0f);
-    gui.tangent_ = glm::vec3(1.0f, 0.0f, 0.0f);
-
-    // Trigger blocked moves for all four WASD directions, then verify clearing above terrain.
-    const int move_keys[] = {GLFW_KEY_W, GLFW_KEY_S, GLFW_KEY_A, GLFW_KEY_D};
-    for (int key : move_keys) {
-        bool saw_blocked = false;
-        for (int step = 0; step < 40 && !saw_blocked; ++step) {
-            gui.eye_ = glm::vec3(50.0f, 10.0f + step * 1.0f, 50.0f);
-            gui.displacement_ = glm::dvec3(step * 10.0, 0.0, step * 5.0);
-            gui.last_move_blocked = false;
-            gui.keyCallback(key, 0, GLFW_PRESS, 0);
-            if (gui.last_move_blocked) {
-                saw_blocked = true;
-            }
-        }
-        EXPECT_TRUE(saw_blocked) << "Expected collision block for key " << key;
+    for (int key : {GLFW_KEY_W, GLFW_KEY_S, GLFW_KEY_A, GLFW_KEY_D}) {
+        GUI gui(window, pn);
+        faceWall(gui, key);
+        gui.keyCallback(key, 0, GLFW_PRESS, 0);
+        gui.update(1.0 / 30.0);
+        EXPECT_TRUE(gui.last_move_blocked) << key;
+        EXPECT_EQ(gui.blocked_move_count, 1u);
+        EXPECT_NEAR(glm::length(gui.getDisplacement()), 0, 1e-6);
+        gui.eye_.y = 80;
+        gui.update(1.0 / 30.0);
+        EXPECT_FALSE(gui.last_move_blocked);
     }
-    EXPECT_GE(gui.blocked_move_count, 4u);
-
-    gui.eye_ = glm::vec3(50.0f, 65.0f, 50.0f);
-    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
-    EXPECT_FALSE(gui.last_move_blocked);
 }
 
 TEST_F(GUITest, RecordsLastKeyNameForAllMappedAndUnknownKeys) {
@@ -708,6 +737,7 @@ TEST_F(GUITest, RecordsLastKeyNameForAllMappedAndUnknownKeys) {
     };
     for (const auto& entry : cases) {
         gui.keyCallback(entry.first, 0, GLFW_PRESS, 0);
+        gui.update(1.0 / 30.0);
         EXPECT_STREQ(gui.last_key_name, entry.second);
     }
 }
@@ -774,12 +804,13 @@ TEST_F(GUITest, HorizontalWalkingSpeedDoesNotDependOnPitch) {
             const float p = glm::radians(pitch);
             gui.look_ = glm::vec3(-cos(p) / sqrt(2.0f), sin(p), -cos(p) / sqrt(2.0f));
             gui.keyCallback(key, 0, GLFW_PRESS, 0);
+            gui.update(1.0 / 30.0);
             const auto travel = gui.getDisplacement();
             const double sign = key == GLFW_KEY_W ? -1.0 : 1.0;
             EXPECT_NEAR(travel.x, sign * gui.zoom_speed_ / sqrt(2.0), 1e-6) << pitch;
             EXPECT_NEAR(travel.z, sign * gui.zoom_speed_ / sqrt(2.0), 1e-6) << pitch;
             EXPECT_DOUBLE_EQ(travel.y, 0.0);
-            EXPECT_FLOAT_EQ(gui.eye_.y, 65.0f);
+            EXPECT_LT(gui.eye_.y, 65.0f); // Gravity is independent of viewing pitch.
         }
     }
 }
@@ -790,19 +821,47 @@ TEST_F(GUITest, ExactlyVerticalLookKeepsWalkingAlongYaw) {
     gui.yaw = 90.0f;
     gui.look_ = glm::vec3(0, -1, 0);
     gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    gui.update(1.0 / 30.0);
     EXPECT_NEAR(gui.getDisplacement().x, -gui.zoom_speed_, 1e-6);
     EXPECT_NEAR(gui.getDisplacement().z, 0, 1e-6);
     EXPECT_DOUBLE_EQ(gui.getDisplacement().y, 0);
 }
 
-TEST_F(GUITest, OrbitMovementStillFollowsVerticalLookDirection) {
+TEST_F(GUITest, OrbitMovementMovesCameraWithoutChangingWorld) {
     GUI gui(window, pn);
-    gui.fps_mode_ = false;
-    gui.eye_ = glm::vec3(47.5f, 65.0f, 47.5f);
-    gui.look_ = glm::vec3(0, -0.8f, -0.6f);
+    gui.keyCallback(GLFW_KEY_C, 0, GLFW_PRESS, 0);
+    gui.look_ = {0, -0.8f, -0.6f};
+    gui.updateMatrices();
+    const auto before = gui.eye_ + gui.getWorldOrigin();
     gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
-    EXPECT_NEAR(gui.getDisplacement().y, -0.4, 1e-6);
-    EXPECT_NEAR(gui.getDisplacement().z, -0.3, 1e-6);
+    gui.update(1.0 / 30.0);
+    const auto after = gui.eye_ + gui.getWorldOrigin();
+    EXPECT_NEAR(after.x - before.x, 0, 1e-4);
+    EXPECT_NEAR(after.y - before.y, -0.4, 1e-4);
+    EXPECT_NEAR(after.z - before.z, -0.3, 1e-4);
+    EXPECT_TRUE(gui.getDisplacement() == glm::dvec3(0));
+}
+
+TEST_F(GUITest, OrbitSpaceAndUpRiseIndependently) {
+    GUI gui(window, pn);
+    gui.keyCallback(GLFW_KEY_C, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_UP, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_RELEASE, 0);
+    float before = gui.center_.y;
+    gui.update(0.1);
+    EXPECT_GT(gui.center_.y, before) << "Up is still held after Space is released";
+
+    gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_UP, 0, GLFW_RELEASE, 0);
+    before = gui.center_.y;
+    gui.update(0.1);
+    EXPECT_GT(gui.center_.y, before) << "Space is still held after Up is released";
+
+    gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_RELEASE, 0);
+    before = gui.center_.y;
+    gui.update(0.1);
+    EXPECT_FLOAT_EQ(gui.center_.y, before);
 }
 
 TEST_F(GUITest, CloudMeshDoesNotRenderFacesInsideConnectedClouds) {
@@ -884,4 +943,307 @@ TEST_F(GUITest, CloudCullingReactsToCameraTurnsAndKeepsCompleteVisibleBlocks) {
         }
     }
     EXPECT_EQ(visible_index, upward.size());
+}
+
+TEST_F(GUITest, FirstMouseSampleDoesNotRotateCamera) {
+    GUI gui(window, pn);
+    const auto look = gui.look_;
+    gui.mousePosCallback(400, 300);
+    EXPECT_FLOAT_EQ(gui.yaw, 0);
+    EXPECT_FLOAT_EQ(gui.pitch, 0);
+    EXPECT_TRUE(gui.look_ == look);
+}
+
+TEST_F(GUITest, ReleasingMovementKeysDoesNotMovePlayer) {
+    for (int key : {GLFW_KEY_W, GLFW_KEY_S, GLFW_KEY_A, GLFW_KEY_D}) {
+        GUI gui(window, pn);
+        gui.eye_ = {47.5f, 65, 47.5f};
+        gui.keyCallback(key, 0, GLFW_RELEASE, 0);
+        EXPECT_TRUE(gui.getDisplacement() == glm::dvec3(0)) << key;
+    }
+}
+
+TEST_F(GUITest, MouseLookKeepsRightVectorPointingRight) {
+    GUI gui(window, pn);
+    gui.mousePosCallback(400, 300);
+    gui.mousePosCallback(410, 300);
+    EXPECT_GT(glm::dot(gui.tangent_, glm::cross(gui.look_, gui.up_)), 0);
+}
+
+TEST_F(GUITest, HoldingModeKeyDoesNotToggleRepeatedly) {
+    GUI gui(window, pn);
+    gui.keyCallback(GLFW_KEY_C, 0, GLFW_PRESS, 0);
+    ASSERT_FALSE(gui.fps_mode_);
+    gui.keyCallback(GLFW_KEY_C, 0, GLFW_REPEAT, 0);
+    EXPECT_FALSE(gui.fps_mode_);
+}
+
+TEST_F(GUITest, MovementAndFallDependOnElapsedTimeNotFrameRateOrKeyRepeat) {
+    glm::dvec3 reference_travel(0);
+    float reference_height = 0;
+    for (int hz : {30, 120}) {
+        GUI gui(window, pn);
+        gui.eye_ = {47.5f, 200, 47.5f};
+        gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+        for (int frame = 0; frame < hz; ++frame) {
+            gui.keyCallback(GLFW_KEY_W, 0, GLFW_REPEAT, 0);
+            gui.update(1.0 / hz);
+        }
+        EXPECT_NEAR(glm::length(gui.getDisplacement()), kMoveSpeed, 1e-4);
+        const float terminal = kGravity / kAirDrag;
+        EXPECT_NEAR(gui.eye_.y, 200 - terminal * (1 - (1 - std::exp(-kAirDrag)) / kAirDrag), 5e-3);
+        EXPECT_NEAR(gui.getCurrentPlayTime(), 1, 1e-6);
+        if (hz == 30) {
+            reference_travel = gui.getDisplacement();
+            reference_height = gui.eye_.y;
+        } else {
+            EXPECT_NEAR(glm::length(gui.getDisplacement() - reference_travel), 0, 1e-4);
+            EXPECT_NEAR(gui.eye_.y, reference_height, 1e-3);
+        }
+        gui.keyCallback(GLFW_KEY_W, 0, GLFW_RELEASE, 0);
+        const auto stopped = gui.getDisplacement();
+        gui.update(.05);
+        EXPECT_TRUE(stopped == gui.getDisplacement());
+    }
+}
+
+TEST_F(GUITest, EqualOppositeHeldInputsReturnAcrossBothWorldAxes) {
+    GUI gui(window, pn);
+    gui.eye_ = {47.5f, 500, 47.5f};
+    gui.look_ = glm::normalize(glm::vec3(-1,0,-1));
+    const auto start = gui.eye_ + gui.getWorldOrigin();
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    for (int i = 0; i < 20; ++i) gui.update(.05);
+    EXPECT_LT(gui.getWorldOrigin().x, 0);
+    EXPECT_LT(gui.getWorldOrigin().z, 0);
+    EXPECT_NEAR(glm::length(gui.getDisplacement()), kMoveSpeed, 1e-4);
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_RELEASE, 0);
+    gui.keyCallback(GLFW_KEY_S, 0, GLFW_PRESS, 0);
+    for (int i = 0; i < 20; ++i) gui.update(.05);
+    const auto end = gui.eye_ + gui.getWorldOrigin();
+    EXPECT_NEAR(end.x, start.x, 1e-4);
+    EXPECT_NEAR(end.z, start.z, 1e-4);
+    EXPECT_NEAR(glm::length(gui.getDisplacement()), 0, 1e-4);
+}
+
+TEST_F(GUITest, DiagonalInputDoesNotIncreaseWalkingSpeed) {
+    GUI gui(window, pn);
+    gui.eye_.y = 100;
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_D, 0, GLFW_PRESS, 0);
+    gui.update(.1);
+    EXPECT_NEAR(glm::length(gui.getDisplacement()), kMoveSpeed * .1, 1e-5);
+    gui.resetInput();
+    const auto stopped = gui.getDisplacement();
+    const auto look = gui.look_;
+    gui.mousePosCallback(500, 400);
+    gui.update(.1);
+    EXPECT_TRUE(gui.look_ == look);
+    EXPECT_TRUE(stopped == gui.getDisplacement());
+}
+
+TEST_F(GUITest, OrbitReturnRestoresPlayerEvenAfterFlyingThroughTerrain) {
+    GUI gui(window, pn);
+    const auto player = gui.eye_;
+    const auto origin = gui.getWorldOrigin();
+    gui.keyCallback(GLFW_KEY_C, 0, GLFW_PRESS, 0);
+    gui.mousePosCallback(400,300);
+    gui.mousePosCallback(500,0);
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    gui.keyCallback(GLFW_KEY_DOWN, 0, GLFW_PRESS, 0);
+    for (int i=0;i<60;++i) gui.update(.05);
+    EXPECT_FALSE(gui.eye_ == player);
+    EXPECT_TRUE(gui.getDisplacement() == glm::dvec3(0));
+    gui.keyCallback(GLFW_KEY_C, 0, GLFW_PRESS, 0);
+    gui.update(.01);
+    EXPECT_NEAR(glm::length(gui.eye_ - player), 0, 1e-4);
+    EXPECT_TRUE(gui.getWorldOrigin() == origin);
+    EXPECT_FALSE(gui.feet_above_ground);
+    EXPECT_FLOAT_EQ(gui.y_velocity, 0);
+}
+
+TEST_F(GUITest, JumpHasConsistentArcAndLandsOnRenderedSurface) {
+    for (int hz : {30,120}) {
+        GUI gui(window, pn);
+        const float ground = terrain_surface_height(gui.eye_ + gui.getWorldOrigin(), pn);
+        EXPECT_FLOAT_EQ(gui.eye_.y, ground + kPlayerEyeHeight);
+        const float takeoff = gui.eye_.y;
+        gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+        gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_RELEASE, 0);
+        for (int i=0;i<hz/2;++i) gui.update(1.0 / hz);
+        const float terminal = kGravity / kAirDrag;
+        const float expected = (kJumpSpeed + terminal) / kAirDrag * (1 - std::exp(-kAirDrag * .5f)) - terminal * .5f;
+        EXPECT_NEAR(gui.eye_.y, takeoff + expected, .005);
+        EXPECT_TRUE(gui.feet_above_ground);
+        for (int i=0;i<hz*2;++i) gui.update(1.0 / hz);
+        EXPECT_FLOAT_EQ(gui.eye_.y, takeoff);
+        EXPECT_FALSE(gui.feet_above_ground);
+        EXPECT_FLOAT_EQ(gui.y_velocity, 0);
+    }
+}
+
+TEST_F(GUITest, TerrainCacheRebuildsOnlyWhenSampledCellChanges) {
+    TerrainMeshCache mesh(pn);
+    ASSERT_TRUE(mesh.update({0,0,0}));
+    const auto fingerprint = mesh.fingerprint();
+    EXPECT_FALSE(mesh.update({4.9f,0,4.9f}));
+    EXPECT_EQ(mesh.fingerprint(), fingerprint);
+    EXPECT_TRUE(mesh.update({5,0,0}));
+    std::vector<glm::vec4> vertices;
+    std::vector<glm::uvec3> faces;
+    create_floor(vertices, faces, {5,0,0}, pn);
+    EXPECT_TRUE(vertices == mesh.vertices());
+    EXPECT_TRUE(faces == mesh.faces());
+    for (std::size_t i=0;i<vertices.size();i+=8) {
+        EXPECT_TRUE(terrain_cell_solid(glm::vec3(vertices[i]) + glm::vec3(5,0,0), pn));
+    }
+    EXPECT_TRUE(mesh.update({0,0,0}));
+    EXPECT_EQ(mesh.fingerprint(), fingerprint);
+}
+
+TEST_F(GUITest, F4TogglesCompactOverlayOnlyOnPress) {
+    GUI gui(window, pn);
+    EXPECT_TRUE(gui.debug_overlay_compact);
+    gui.keyCallback(GLFW_KEY_F4, 0, GLFW_PRESS, 0);
+    EXPECT_FALSE(gui.debug_overlay_compact);
+    gui.keyCallback(GLFW_KEY_F4, 0, GLFW_REPEAT, 0);
+    gui.keyCallback(GLFW_KEY_F4, 0, GLFW_RELEASE, 0);
+    EXPECT_FALSE(gui.debug_overlay_compact);
+}
+
+TEST_F(GUITest, OrbitCameraCarriesTerrainWindowSoItNeverLeavesGeneratedLand) {
+    GUI gui(window, pn);
+    gui.keyCallback(GLFW_KEY_C, 0, GLFW_PRESS, 0);
+    gui.look_ = {0.6f, 0, -0.8f};
+    gui.updateMatrices();
+    const glm::vec3 start = gui.eye_ + gui.getWorldOrigin();
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    for (int i = 0; i < 200; ++i) {
+        gui.update(.05);
+        // Generated terrain spans local [0, 100) on X/Z; the camera stays near its middle.
+        EXPECT_GE(gui.eye_.x, 45.0f);
+        EXPECT_LT(gui.eye_.x, 50.0f);
+        EXPECT_GE(gui.eye_.z, 45.0f);
+        EXPECT_LT(gui.eye_.z, 50.0f);
+    }
+    const glm::vec3 travelled = gui.eye_ + gui.getWorldOrigin() - start;
+    EXPECT_NEAR(travelled.x, kMoveSpeed * 10 * 0.6f, .01f);
+    EXPECT_NEAR(travelled.z, -kMoveSpeed * 10 * 0.8f, .01f);
+    EXPECT_TRUE(gui.getDisplacement() == glm::dvec3(0));
+}
+
+namespace {
+// Finds a spot where the player stands on solid ground with a free two-block column,
+// then calls `accept` with the standing cell (the cell the feet occupy).
+template <typename Accept>
+bool findStandingCell(PerlinNoise* pn, Accept accept) {
+    for (float y = 5; y < 35; y += kTileLen)
+        for (float x = 10; x < 90; x += kTileLen)
+            for (float z = 10; z < 90; z += kTileLen) {
+                const glm::vec3 cell(x, y, z);
+                const glm::vec3 up(0, kTileLen, 0);
+                if (terrain_cell_solid(cell - up, pn) && !terrain_cell_solid(cell, pn) &&
+                    !terrain_cell_solid(cell + up, pn) && accept(cell))
+                    return true;
+            }
+    return false;
+}
+} // namespace
+
+TEST_F(GUITest, PlayerIsMinecraftSizedAndCanStandInATwoBlockGap) {
+    EXPECT_FLOAT_EQ(kPlayerHeight, 9.0f);
+    EXPECT_FLOAT_EQ(kPlayerEyeHeight, 8.1f);
+    EXPECT_FLOAT_EQ(kPlayerWidth, 3.0f);
+    GUI gui(window, pn);
+    EXPECT_GT(gui.eye_.y - gui.getGroundHeight(), kTileLen);
+    EXPECT_LT(kPlayerHeight, 2 * kTileLen);
+}
+
+TEST_F(GUITest, OneBlockWallBlocksFeetEvenWhenHeadIsClear) {
+    const glm::vec3 north(0, 0, -kTileLen), up(0, kTileLen, 0);
+    glm::vec3 stand;
+    ASSERT_TRUE(findStandingCell(pn, [&](const glm::vec3& c) {
+        stand = c;
+        return terrain_cell_solid(c + north, pn) && !terrain_cell_solid(c + north + up, pn);
+    }));
+    GUI gui(window, pn);
+    gui.eye_ = stand + glm::vec3(2.5f, kPlayerEyeHeight, kPlayerWidth / 2 + .01f);
+    gui.update(.01);
+    const auto before = gui.getDisplacement();
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    for (int i = 0; i < 10; ++i) gui.update(.05);
+    EXPECT_NEAR(gui.getDisplacement().z, before.z, 1e-4);
+    EXPECT_GT(gui.blocked_move_count, 0u);
+    EXPECT_FLOAT_EQ(gui.eye_.y, stand.y + kPlayerEyeHeight);
+}
+
+TEST_F(GUITest, JumpClearsOneBlockButHeadStopsAtCeiling) {
+    GUI open(window, pn);
+    const float takeoff = open.eye_.y;
+    float peak = takeoff;
+    open.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+    for (int i = 0; i < 240; ++i) { open.update(1.0 / 120); peak = std::max(peak, open.eye_.y); }
+    EXPECT_NEAR(peak - takeoff, 1.2522f * kTileLen, .02f);
+    EXPECT_GT(peak - takeoff, kTileLen);
+
+    const glm::vec3 up(0, kTileLen, 0);
+    glm::vec3 stand;
+    ASSERT_TRUE(findStandingCell(pn, [&](const glm::vec3& c) {
+        stand = c;
+        return terrain_cell_solid(c + 2.0f * up, pn);
+    }));
+    GUI gui(window, pn);
+    gui.eye_ = stand + glm::vec3(2.5f, kPlayerEyeHeight, 2.5f);
+    gui.update(.01);
+    const float ceiling = stand.y + 2 * kTileLen;
+    gui.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+    for (int i = 0; i < 240; ++i) {
+        gui.update(1.0 / 120);
+        EXPECT_LE(gui.eye_.y + kPlayerHeight - kPlayerEyeHeight, ceiling + 1e-3f);
+    }
+    EXPECT_FLOAT_EQ(gui.eye_.y, stand.y + kPlayerEyeHeight);
+}
+
+TEST_F(GUITest, OverhangAtHeadOrTorsoHeightBlocksEvenWhenFeetAreClear) {
+    const glm::vec3 north(0, 0, -kTileLen), up(0, kTileLen, 0);
+    glm::vec3 stand;
+    ASSERT_TRUE(findStandingCell(pn, [&](const glm::vec3& c) {
+        stand = c;
+        return !terrain_cell_solid(c + north, pn) && terrain_cell_solid(c + north + up, pn);
+    }));
+    GUI gui(window, pn);
+    gui.eye_ = stand + glm::vec3(2.5f, kPlayerEyeHeight, kPlayerWidth / 2 + .01f);
+    gui.update(.01);
+    const auto before = gui.getDisplacement();
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    for (int i = 0; i < 10; ++i) gui.update(.05);
+    EXPECT_NEAR(gui.getDisplacement().z, before.z, 1e-4);
+    EXPECT_GT(gui.blocked_move_count, 0u);
+}
+
+TEST_F(GUITest, VerticalPhysicsMatchesMinecraftTiming) {
+    // Minecraft: jump apex 0.30 s, back on flat ground after ~0.60 s; 10-block fall in ~0.90 s;
+    // terminal speed 78.4 blocks/s.
+    GUI jump(window, pn);
+    const float takeoff = jump.eye_.y;
+    jump.keyCallback(GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+    float peak = takeoff, peak_time = 0, land_time = 0;
+    for (int i = 1; i <= 240 && land_time == 0; ++i) {
+        jump.update(1.0 / 240);
+        if (jump.eye_.y > peak) { peak = jump.eye_.y; peak_time = i / 240.0f; }
+        if (i > 10 && !jump.feet_above_ground) land_time = i / 240.0f;
+    }
+    EXPECT_NEAR(peak_time, 0.30f, 0.01f);
+    EXPECT_NEAR(land_time, 0.61f, 0.02f);
+
+    GUI fall(window, pn);
+    fall.eye_.y += 10 * kTileLen;
+    const float top = fall.eye_.y;
+    float fall_time = 0;
+    for (int i = 1; i <= 480 && fall_time == 0; ++i) {
+        fall.update(1.0 / 240);
+        if (fall.eye_.y <= top - 10 * kTileLen + 1e-3f) fall_time = i / 240.0f;
+    }
+    EXPECT_NEAR(fall_time, 0.91f, 0.02f);
+    EXPECT_NEAR(kGravity / kAirDrag / kTileLen, 78.4f, 0.1f);
 }

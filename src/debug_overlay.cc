@@ -47,13 +47,13 @@ DebugOverlay::DebugOverlay()
         std::vector<ShaderUniformPtr>{}, std::vector<const char*>{"fragment_color"});
 }
 
-void DebugOverlay::draw(int width, int height, const DebugReadout& readout)
+void DebugOverlay::draw(int width, int height, const DebugReadout& readout, bool compact)
 {
     if (width <= 0 || height <= 0 || !pass_) {
         return;
     }
 
-    const std::vector<DebugOverlayLine> lines = formatDebugOverlayLines(readout);
+    const std::vector<DebugOverlayLine> lines = formatDebugOverlayLines(readout, compact);
     const std::vector<glm::vec3> vertices = buildDebugOverlayVertices(width, height, lines);
 
     const GLboolean depth_enabled = glIsEnabled(GL_DEPTH_TEST);
