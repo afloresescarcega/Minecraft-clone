@@ -1,0 +1,291 @@
+#!/bin/bash
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../../../.." && pwd -P)
+build_dir="$root/build"
+
+usage() {
+  cat >&2 <<'EOF'
+Usage: verify-minecraft <command> [args...]
+
+Commands:
+  new                                          Create a scratch run directory and print its path
+  test                                         Run the unit test suite (./run_tests.sh)
+  build                                        Incremental Release build into ./build
+  start RUN_DIR [--debug-overlay] [--debug-log]
+                                               Build if needed, launch app in background, wait until ready
+  status RUN_DIR                               Check PID, window, OpenGL errors, and latest telemetry
+  capture RUN_DIR [LABEL]                      Save a real rendered framebuffer JPEG via SIGUSR1
+  toggle-overlay RUN_DIR                       Toggle the F3 debug overlay via SIGUSR2
+  stop RUN_DIR                                 Stop app if running, clean temp bundle, retain evidence
+EOF
+  exit 2
+}
+
+cpu_count() {
+  sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4
+}
+
+do_build() {
+  local log_file="${1:-}"
+  local cmake_args=(-S "$root" -B "$build_dir" -DBUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release)
+  if [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null 2>&1; then
+    cmake_args+=(-DCMAKE_PREFIX_PATH="$(brew --prefix)")
+  fi
+
+  if [[ -n "$log_file" ]]; then
+    if ! { cmake "${cmake_args[@]}" && cmake --build "$build_dir" --parallel "$(cpu_count)"; } > "$log_file" 2>&1; then
+      tail -40 "$log_file" >&2
+      return 1
+    fi
+  else
+    cmake "${cmake_args[@]}"
+    cmake --build "$build_dir" --parallel "$(cpu_count)"
+  fi
+}
+
+query_macos_window() {
+  local target_pid="$1"
+  command -v swift >/dev/null 2>&1 || return 1
+  swift -e '
+import CoreGraphics
+let pid = Int32(CommandLine.arguments[1])!
+let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] {
+    for w in list {
+        if let p = w["kCGWindowOwnerPID"] as? Int32, p == pid,
+           let num = w["kCGWindowNumber"] as? Int,
+           let bounds = w["kCGWindowBounds"] as? [String: Any] {
+            let bw = bounds["Width"] ?? 0
+            let bh = bounds["Height"] ?? 0
+            print("id=\(num) size=\(bw)x\(bh)")
+            break
+        }
+    }
+}
+' "$target_pid" 2>/dev/null
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  new)
+    run=$(mktemp -d "${TMPDIR:-/tmp}/minecraft-verify.XXXXXX")
+    (cd "$run" && pwd -P)
+    exit 0
+    ;;
+  test)
+    cd "$root"
+    exec ./run_tests.sh
+    ;;
+  build)
+    do_build
+    printf 'Built %s\n' "$build_dir/bin/minecraft"
+    exit 0
+    ;;
+  start|status|capture|toggle-overlay|stop) ;;
+  *) usage ;;
+esac
+
+shift
+run_arg="${1:-}"
+[[ -n "$run_arg" ]] || usage
+run=$(cd "$run_arg" && pwd -P)
+[[ "${run##*/}" == minecraft-verify.* ]] || { echo "Refusing non-verify run directory: $run" >&2; exit 2; }
+shift
+
+evidence="$run/evidence"
+app="$run/Minecraft Verification.app"
+if [[ "$(uname -s)" == Darwin ]]; then
+  binary="$app/Contents/MacOS/minecraft"
+else
+  binary="$run/minecraft"
+fi
+
+owns_process() {
+  [[ -f "$run/pid" ]] || return 1
+  pid=$(cat "$run/pid")
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  local cmdline
+  cmdline=$(ps -ww -p "$pid" -o command= 2>/dev/null || true)
+  [[ "$cmdline" == "$binary"* ]]
+}
+
+case "$cmd" in
+  start)
+    if owns_process; then
+      echo "Run already has an active process (PID $pid)." >&2
+      exit 1
+    fi
+
+    app_args=(--screenshot-dir "$evidence")
+    while (($# > 0)); do
+      case "$1" in
+        --debug-overlay|--debug-log) app_args+=("$1") ;;
+        *) echo "Unknown start flag: $1" >&2; exit 2 ;;
+      esac
+      shift
+    done
+
+    mkdir -p "$evidence"
+    {
+      git -C "$root" rev-parse HEAD
+      git -C "$root" status --short -- src lib cmake CMakeLists.txt
+    } > "$evidence/revision.txt"
+
+    do_build "$evidence/build.log"
+
+    if [[ "$(uname -s)" == Darwin ]]; then
+      mkdir -p "$app/Contents/MacOS"
+      cp "$build_dir/bin/minecraft" "$binary"
+      cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>minecraft</string>
+<key>CFBundleIdentifier</key><string>local.minecraft.verification</string>
+<key>CFBundleName</key><string>Minecraft Verification</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
+    else
+      cp "$build_dir/bin/minecraft" "$binary"
+    fi
+
+    rm -f "$run/pid" "$evidence/exit-code.txt"
+    : > "$evidence/game.log"
+
+    (
+      cd "$run"
+      "$binary" "${app_args[@]}" > "$evidence/game.log" 2>&1 &
+      child=$!
+      printf '%s\n' "$child" > "$run/pid"
+      code=0
+      wait "$child" || code=$?
+      printf '%s\n' "$code" > "$evidence/exit-code.txt"
+    ) </dev/null >/dev/null 2>&1 &
+
+    # Wait for PID file and OpenGL startup.
+    ready=0
+    for _ in {1..80}; do
+      if [[ -f "$evidence/exit-code.txt" ]]; then
+        echo "App exited during startup (code $(cat "$evidence/exit-code.txt")). Log:" >&2
+        cat "$evidence/game.log" >&2
+        exit 1
+      fi
+      if owns_process && grep -q '^Renderer:' "$evidence/game.log" 2>/dev/null; then
+        ready=1
+        break
+      fi
+      sleep 0.1
+    done
+
+    if [[ "$ready" -ne 1 ]]; then
+      echo "Timed out waiting for app OpenGL startup. Log:" >&2
+      cat "$evidence/game.log" >&2
+      exit 1
+    fi
+
+    win_info=""
+    if [[ "$(uname -s)" == Darwin ]]; then
+      for _ in {1..20}; do
+        win_info=$(query_macos_window "$pid" || true)
+        [[ -n "$win_info" ]] && break
+        sleep 0.1
+      done
+    fi
+
+    printf 'PID: %s\n' "$pid"
+    if [[ "$(uname -s)" == Darwin ]]; then
+      printf 'App: %s\n' "$app"
+      printf 'Window: %s\n' "${win_info:-unavailable}"
+    else
+      printf 'Binary: %s\n' "$binary"
+    fi
+    printf 'Log: %s\n' "$evidence/game.log"
+    ;;
+
+  status)
+    if owns_process; then
+      printf 'State: running (PID %s)\n' "$pid"
+      if [[ "$(uname -s)" == Darwin ]]; then
+        win_info=$(query_macos_window "$pid" || true)
+        printf 'Window: %s\n' "${win_info:-not found}"
+      fi
+    elif [[ -f "$evidence/exit-code.txt" ]]; then
+      printf 'State: exited (code %s)\n' "$(cat "$evidence/exit-code.txt")"
+    else
+      printf 'State: not running\n'
+      exit 1
+    fi
+
+    if [[ -f "$evidence/game.log" ]]; then
+      grep -E '^(Renderer:|OpenGL version)' "$evidence/game.log" || true
+      errors=$(grep -E '(GLFW Error|OpenGL .*Error|SCREENSHOT_FAILED)' "$evidence/game.log" || true)
+      if [[ -n "$errors" ]]; then
+        printf 'Errors:\n%s\n' "$errors"
+      else
+        printf 'Errors: none\n'
+      fi
+      latest_debug=$(grep '^\[DEBUG\]' "$evidence/game.log" | tail -1 || true)
+      if [[ -n "$latest_debug" ]]; then
+        printf 'Telemetry: %s\n' "$latest_debug"
+      fi
+    fi
+    ;;
+
+  capture)
+    owns_process || { echo "Game is not running for $run" >&2; exit 1; }
+    label="${1:-}"
+    before=$(grep -c '^SCREENSHOT ' "$evidence/game.log" 2>/dev/null || true)
+    kill -USR1 "$pid"
+
+    shot_path=""
+    for _ in {1..40}; do
+      after=$(grep -c '^SCREENSHOT ' "$evidence/game.log" 2>/dev/null || true)
+      if (( after > before )); then
+        shot_path=$(grep '^SCREENSHOT ' "$evidence/game.log" | tail -1 | sed 's/^SCREENSHOT //')
+        break
+      fi
+      sleep 0.1
+    done
+
+    if [[ -z "$shot_path" || ! -s "$shot_path" ]]; then
+      echo "Timed out waiting for framebuffer screenshot. Log:" >&2
+      tail -20 "$evidence/game.log" >&2
+      exit 1
+    fi
+
+    if [[ -n "$label" ]]; then
+      safe_label=$(printf '%s' "$label" | tr -cs 'A-Za-z0-9._-' '_')
+      labeled="$evidence/${safe_label}.jpg"
+      mv "$shot_path" "$labeled"
+      shot_path="$labeled"
+    fi
+
+    printf '%s\n' "$shot_path"
+    ;;
+
+  toggle-overlay)
+    owns_process || { echo "Game is not running for $run" >&2; exit 1; }
+    kill -USR2 "$pid"
+    printf 'Toggled debug overlay for PID %s\n' "$pid"
+    ;;
+
+  stop)
+    if owns_process; then
+      kill "$pid"
+      for _ in {1..50}; do
+        owns_process || break
+        sleep 0.1
+      done
+      if owns_process; then
+        kill -9 "$pid" 2>/dev/null || true
+      fi
+    fi
+    rm -rf -- "$app" "$run/minecraft" "$run/pid"
+    if [[ -f "$evidence/exit-code.txt" ]]; then
+      printf 'Exit code: %s\n' "$(cat "$evidence/exit-code.txt")"
+    fi
+    printf 'Evidence retained at %s\n' "$evidence"
+    ;;
+esac

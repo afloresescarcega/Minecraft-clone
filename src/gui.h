@@ -97,6 +97,11 @@ public:
 
 	bool drag_state_ = false;
 	bool fps_mode_ = true;
+	bool debug_overlay_visible = false;
+	bool screenshot_requested = false;
+	const char* last_key_name = "-";
+	bool last_move_blocked = false;
+	std::size_t blocked_move_count = 0;
 	bool pose_changed_ = true;
 	bool transparent_ = false;
 	int current_bone_ = -1;
@@ -108,8 +113,8 @@ public:
 	float rotation_speed_ = 0.03f;
 	float zoom_speed_ = 0.5f;
 	float aspect_;
-    float yaw;
-    float pitch;
+    float yaw = 0.0f;
+    float pitch = 0.0f;
     float character_radius = .5f;
 
 	

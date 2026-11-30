@@ -60,6 +60,7 @@ void glfwSetWindowShouldClose(GLFWwindow* window, int value) {
 
 // GLFW key and action constants
 #define GLFW_KEY_ESCAPE 256
+#define GLFW_KEY_F3 292
 #define GLFW_KEY_J 74
 #define GLFW_KEY_W 87
 #define GLFW_KEY_A 65
@@ -626,4 +627,82 @@ TEST_F(GUITest, MouseMovementVerySmallDelta) {
 TEST_F(GUITest, DestructorDoesNotCrash) {
     GUI* gui = new GUI(window, pn);
     EXPECT_NO_THROW(delete gui);
+}
+
+TEST_F(GUITest, F3KeyTogglesDebugOverlayOnlyOnPress) {
+    GUI gui(window, pn);
+    EXPECT_FALSE(gui.debug_overlay_visible);
+
+    gui.keyCallback(GLFW_KEY_F3, 0, GLFW_PRESS, 0);
+    EXPECT_TRUE(gui.debug_overlay_visible);
+    EXPECT_STREQ(gui.last_key_name, "F3");
+
+    gui.keyCallback(GLFW_KEY_F3, 0, GLFW_REPEAT, 0);
+    EXPECT_TRUE(gui.debug_overlay_visible);
+
+    gui.keyCallback(GLFW_KEY_F3, 0, GLFW_RELEASE, 0);
+    EXPECT_TRUE(gui.debug_overlay_visible);
+
+    gui.keyCallback(GLFW_KEY_F3, 0, GLFW_PRESS, 0);
+    EXPECT_FALSE(gui.debug_overlay_visible);
+}
+
+TEST_F(GUITest, JKeyRequestsScreenshotOnRelease) {
+    GUI gui(window, pn);
+    EXPECT_FALSE(gui.screenshot_requested);
+
+    gui.keyCallback(GLFW_KEY_J, 0, GLFW_PRESS, 0);
+    EXPECT_FALSE(gui.screenshot_requested);
+    EXPECT_STREQ(gui.last_key_name, "J");
+
+    gui.keyCallback(GLFW_KEY_J, 0, GLFW_RELEASE, 0);
+    EXPECT_TRUE(gui.screenshot_requested);
+}
+
+TEST_F(GUITest, CollisionUpdatesBlockedMoveTelemetry) {
+    GUI gui(window, pn);
+    gui.fps_mode_ = true;
+    gui.look_ = glm::vec3(0.0f, 0.0f, -1.0f);
+    gui.tangent_ = glm::vec3(1.0f, 0.0f, 0.0f);
+
+    // Trigger blocked moves for all four WASD directions, then verify clearing above terrain.
+    const int move_keys[] = {GLFW_KEY_W, GLFW_KEY_S, GLFW_KEY_A, GLFW_KEY_D};
+    for (int key : move_keys) {
+        bool saw_blocked = false;
+        for (int step = 0; step < 40 && !saw_blocked; ++step) {
+            gui.eye_ = glm::vec3(50.0f, 10.0f + step * 1.0f, 50.0f);
+            gui.displacement_ = glm::dvec3(step * 10.0, 0.0, step * 5.0);
+            gui.last_move_blocked = false;
+            gui.keyCallback(key, 0, GLFW_PRESS, 0);
+            if (gui.last_move_blocked) {
+                saw_blocked = true;
+            }
+        }
+        EXPECT_TRUE(saw_blocked) << "Expected collision block for key " << key;
+    }
+    EXPECT_GE(gui.blocked_move_count, 4u);
+
+    gui.eye_ = glm::vec3(50.0f, 65.0f, 50.0f);
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    EXPECT_FALSE(gui.last_move_blocked);
+}
+
+TEST_F(GUITest, RecordsLastKeyNameForAllMappedAndUnknownKeys) {
+    GUI gui(window, pn);
+    const std::pair<int, const char*> cases[] = {
+        {GLFW_KEY_UP, "UP"},
+        {GLFW_KEY_DOWN, "DOWN"},
+        {GLFW_KEY_LEFT, "LEFT"},
+        {GLFW_KEY_RIGHT, "RIGHT"},
+        {GLFW_KEY_LEFT_BRACKET, "["},
+        {GLFW_KEY_RIGHT_BRACKET, "]"},
+        {GLFW_KEY_SPACE, "SPACE"},
+        {GLFW_KEY_C, "C"},
+        {GLFW_KEY_T, "T"},
+        {999, "OTHER"},
+    };
+    for (const auto& entry : cases) {
+        gui.keyCallback(entry.first, 0, GLFW_PRESS, 0);
+        EXPECT_STREQ(gui.last_key_name, entry.second);
+    }
 }
