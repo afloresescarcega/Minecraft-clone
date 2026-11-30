@@ -97,8 +97,8 @@ void append_floor_cell(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>
 void create_floor(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& faces,
                   const glm::vec3& displacement, const PerlinNoise* pn)
 {
-    constexpr int columns = static_cast<int>(100 / kTileLen);
-    constexpr int layers = static_cast<int>(50 / kTileLen);
+    constexpr auto columns = static_cast<int>(100 / kTileLen);
+    constexpr auto layers = static_cast<int>(50 / kTileLen);
     const glm::vec3 offset = kTileLen * glm::floor(displacement / kTileLen);
     vertices.clear();
     faces.clear();

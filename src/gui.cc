@@ -127,11 +127,11 @@ void GUI::mousePosCallback(double mouse_x, double mouse_y)
     tangent_ = glm::normalize(glm::cross(look_, up_));
 }
 
-void GUI::mouseButtonCallback(int /*button*/, int /*action*/, int /*mods*/)
+void GUI::mouseButtonCallback(int /*button*/, int /*action*/, int /*mods*/) const
 {
 }
 
-void GUI::mouseScrollCallback(double /*dx*/, double /*dy*/)
+void GUI::mouseScrollCallback(double /*dx*/, double /*dy*/) const
 {
 }
 
@@ -199,8 +199,14 @@ bool GUI::blockedAt(const glm::vec3& eye) const
     const auto last = glm::ivec3(glm::floor((upper - glm::vec3(.0001f)) / kTileLen));
     for (int x = first.x; x <= last.x; ++x)
         for (int y = first.y; y <= last.y; ++y)
-            for (int z = first.z; z <= last.z; ++z)
-                if (cellSolid(x, y, z)) return true;
+            if (rowSolid(x, y, first.z, last.z)) return true;
+    return false;
+}
+
+bool GUI::rowSolid(int x, int y, int first_z, int last_z) const
+{
+    for (int z = first_z; z <= last_z; ++z)
+        if (cellSolid(x, y, z)) return true;
     return false;
 }
 
@@ -249,7 +255,7 @@ float GUI::columnGroundHeight(const glm::vec3& position) const
     const float feet = eye_.y - kPlayerEyeHeight + .001f;
     const auto column = glm::ivec3(glm::floor(position / kTileLen));
     for (int y = static_cast<int>(45 / kTileLen); y >= 0; --y) {
-        const float top = static_cast<float>(y + 1) * kTileLen;
+        const auto top = static_cast<float>(y + 1) * kTileLen;
         if (top <= feet && cellSolid(column.x, y, column.z)) return top;
     }
     return kTileLen;
@@ -321,29 +327,42 @@ void GUI::update(double seconds)
     const int steps = std::max(1, static_cast<int>(std::ceil(seconds * 120)));
     const auto dt = static_cast<float>(seconds / steps);
     for (int step = 0; step < steps; ++step) {
-        for (int axis : {0, 2}) {
-            glm::vec3 movement(0);
-            movement[axis] = kMoveSpeed * dt * direction[axis];
-            if (movement[axis] == 0) continue;
-            if (blockedAt(eye_ + movement)) blocked = true;
-            else applyMovement(movement);
-        }
-        if (held_[4] || held_[5]) {
-            y_velocity = 0;
-            moveVertical(kMoveSpeed * dt * axisInput(held_[4], held_[5]));
-        } else {
-            // Exact solution of dv/dt = -g - k v over dt, so the arc is frame-rate independent.
-            constexpr float terminal = kGravity / kAirDrag;
-            const float decay = std::exp(-kAirDrag * dt);
-            const float distance = (y_velocity + terminal) / kAirDrag * (1 - decay) - terminal * dt;
-            y_velocity = (y_velocity + terminal) * decay - terminal;
-            moveVertical(distance);
-        }
+        if (stepHorizontal(kMoveSpeed * dt * direction)) blocked = true;
+        stepVertical(dt);
     }
     if (blocked) {
         last_move_blocked = true;
         ++blocked_move_count;
     }
+}
+
+// Moves along X then Z, each axis independently, and reports whether either was blocked.
+bool GUI::stepHorizontal(const glm::vec3& step)
+{
+    bool blocked = false;
+    for (int axis : {0, 2}) {
+        glm::vec3 movement(0);
+        movement[axis] = step[axis];
+        if (movement[axis] == 0) continue;
+        if (blockedAt(eye_ + movement)) blocked = true;
+        else applyMovement(movement);
+    }
+    return blocked;
+}
+
+void GUI::stepVertical(float dt)
+{
+    if (held_[4] || held_[5]) {
+        y_velocity = 0;
+        moveVertical(kMoveSpeed * dt * axisInput(held_[4], held_[5]));
+        return;
+    }
+    // Exact solution of dv/dt = -g - k v over dt, so the arc is frame-rate independent.
+    constexpr float terminal = kGravity / kAirDrag;
+    const float decay = std::exp(-kAirDrag * dt);
+    const float distance = (y_velocity + terminal) / kAirDrag * (1 - decay) - terminal * dt;
+    y_velocity = (y_velocity + terminal) * decay - terminal;
+    moveVertical(distance);
 }
 
 void GUI::KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mods)

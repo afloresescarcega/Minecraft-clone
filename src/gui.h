@@ -19,8 +19,8 @@ public:
 
 	void keyCallback(int key, int scancode, int action, int mods);
 	void mousePosCallback(double mouse_x, double mouse_y);
-	void mouseButtonCallback(int button, int action, int mods);
-	void mouseScrollCallback(double dx, double dy);
+	void mouseButtonCallback(int button, int action, int mods) const;
+	void mouseScrollCallback(double dx, double dy) const;
 	void updateMatrices();
     void update(double seconds);
     void resetInput();
@@ -102,6 +102,9 @@ private:
     void wrapOrbitCamera();
     bool blockedAt(const glm::vec3& eye) const;
     bool cellSolid(int x, int y, int z) const;
+    bool rowSolid(int x, int y, int first_z, int last_z) const;
+    bool stepHorizontal(const glm::vec3& step);
+    void stepVertical(float dt);
     float columnGroundHeight(const glm::vec3& position) const;
     void applyMovement(const glm::vec3& movement);
     void moveVertical(float distance);
