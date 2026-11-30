@@ -1,6 +1,5 @@
 #include "procedure_geometry.h"
 #include "config.h"
-#include <glm/gtx/vector_angle.hpp>
 
 #include <iostream>
 
@@ -8,9 +7,7 @@
 void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
                         std::vector<glm::uvec3>& obj_faces,
 						glm::vec4 origin,
-						  int nesting_level,
-						  int depth,
-						  int vertex_offset, GUI& gui)
+						  int vertex_offset, unsigned face_mask = 63)
 {
 
     glm::vec4 p0 = glm::vec4(origin.x, origin.y, origin.z, 1);
@@ -23,37 +20,6 @@ void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
     glm::vec4 p6 = glm::vec4(origin.x + kTileLen, origin.y + kTileLen, origin.z + kTileLen, 1);
     glm::vec4 p7 = glm::vec4(origin.x, origin.y + kTileLen, origin.z + kTileLen, 1);
 
-    float angle_offset = (kFov*3.14)/180;
-    bool cull = true;
-    // View frustrum culling   
-    for(int i = 8; i > 0; --i){
-        if(glm::angle(glm::vec3(glm::normalize(p0 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p1 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p2 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p3 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p4 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p5 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p6 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        } else if(glm::angle(glm::vec3(glm::normalize(p7 - glm::vec4(gui.eye_, 0.0f))), glm::vec3(gui.look_)) < angle_offset){
-            cull = false;
-            break;
-        }
-    }
-
     /*0*/ obj_vertices.push_back(p0);
     /*1*/ obj_vertices.push_back(p1);
     /*2*/ obj_vertices.push_back(p2);
@@ -63,28 +29,38 @@ void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
     /*5*/ obj_vertices.push_back(p5);
     /*6*/ obj_vertices.push_back(p6);
     /*7*/ obj_vertices.push_back(p7);
-    if(cull){
-    // Arbitrarily chosen front
+    if (face_mask & (1u << 0)) {
+        // Arbitrarily chosen front
         obj_faces.push_back(glm::uvec3(vertex_offset + 2, vertex_offset + 1, vertex_offset));
         obj_faces.push_back(glm::uvec3(vertex_offset + 3, vertex_offset + 2, vertex_offset));
+    }
 
+    if (face_mask & (1u << 1)) {
         // Arbitrarily chosen back
         obj_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset + 5, vertex_offset + 4));
         obj_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset + 7, vertex_offset + 4));
+    }
 
+    if (face_mask & (1u << 2)) {
         // Arbitrarily chosen top
         obj_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset+2, vertex_offset+3));
         obj_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset+6, vertex_offset+3));
+    }
 
+    if (face_mask & (1u << 3)) {
         // Arbitrarily chosen bottom
         obj_faces.push_back(glm::uvec3(vertex_offset+1, vertex_offset+4, vertex_offset+5));
         obj_faces.push_back(glm::uvec3(vertex_offset, vertex_offset+1, vertex_offset+5));
+    }
 
+    if (face_mask & (1u << 4)) {
         // Arbitrarily chosen right
         obj_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset+4, vertex_offset+1));
         obj_faces.push_back(glm::uvec3(vertex_offset + 2, vertex_offset+6, vertex_offset+1));
+    }
 
-        // Arbitrarily chosen left 
+    if (face_mask & (1u << 5)) {
+        // Arbitrarily chosen left
         obj_faces.push_back(glm::uvec3(vertex_offset + 3, vertex_offset, vertex_offset + 5));
         obj_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset + 3, vertex_offset + 5));
     }
@@ -111,7 +87,8 @@ void create_floor(std::vector<glm::vec4>& floor_vertices, std::vector<glm::uvec3
                 if(height > 0.0f || y == 0.0f){
                     
                     // std::cout << "x: " << x << " y: " << y << " z: " << z << " with faces " <<  counter << " total " << floor_faces.size() << std::endl;
-                    generate_geometry_helper(floor_vertices, floor_faces, glm::vec4(x, y, z, 1), 0, 0, counter, gui);
+                    // Keep terrain sealed; let GPU clipping handle visibility.
+                    generate_geometry_helper(floor_vertices, floor_faces, glm::vec4(x, y, z, 1), counter);
                     counter += 8;
                 }
             }
@@ -119,25 +96,46 @@ void create_floor(std::vector<glm::vec4>& floor_vertices, std::vector<glm::uvec3
     }
 }
 
-void create_clouds(std::vector<glm::vec4>& clouds_vertices, std::vector<glm::uvec3>& clouds_faces, const glm::vec3& displacements,  PerlinNoise *pn, GUI& gui){
-    double d_x = displacements[0];
-    double d_y = displacements[1];
-    double d_z = displacements[2];
-
-    clouds_vertices.clear();
-    clouds_faces.clear();
-    int counter = 0;
-    for(float z = -1000.0f; z < 1000.0f; z += (float)kTileLen){
-        for(float y = 200.0f; y < 250.0f; y += (float)kTileLen){
-            for(float x = -1000.0f; x < 1000.0f; x += (float)kTileLen){
-                double height = pn->octaveNoise(1/30.0f * ((double) x  + kTileLen* floor(d_x/kTileLen)) + .01, 1/30.0f * ((double) y + kTileLen* floor(d_y/kTileLen))+ .01, 1/30.0f * ((double) z +kTileLen * floor(d_z/kTileLen))+ .01, 3);
-                // std::cout << "This is the height: " << height << std::endl;
-                if(height > 0.5f){
-                    
-                    // std::cout << "x: " << x << " y: " << y << " z: " << z << " with faces " <<  counter << " total " << floor_faces.size() << std::endl;
-                    generate_geometry_helper(clouds_vertices, clouds_faces, glm::vec4(x, y, z, 1), 0, 0, counter, gui);
-                    counter += 8;
+void create_clouds(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& faces,
+                   const glm::vec3& displacements, PerlinNoise* pn, GUI& gui)
+{
+    const int width = int(2000.0f / kTileLen);
+    const int height = int(50.0f / kTileLen);
+    std::vector<unsigned char> occupied(width * height * width, 0);
+    auto index = [=](int x, int y, int z) { return (z * height + y) * width + x; };
+    auto origin = [](int x, int y, int z) {
+        return glm::vec4(-1000.0f + x * kTileLen, 200.0f + y * kTileLen,
+                         -1000.0f + z * kTileLen, 1.0f);
+    };
+    const glm::vec3 offset = kTileLen * glm::floor(displacements / kTileLen);
+    for (int z = 0; z < width; ++z) {
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const auto pos = origin(x, y, z);
+                occupied[index(x, y, z)] = pn->octaveNoise(
+                    1/30.0f * (double(pos.x) + offset.x) + .01,
+                    1/30.0f * (double(pos.y) + offset.y) + .01,
+                    1/30.0f * (double(pos.z) + offset.z) + .01, 3) > 0.5;
+            }
+        }
+    }
+    auto solid = [&](int x, int y, int z) {
+        return x >= 0 && x < width && y >= 0 && y < height && z >= 0 && z < width
+            && occupied[index(x, y, z)];
+    };
+    const int neighbors[6][3] = {{0,0,-1}, {0,0,1}, {0,1,0}, {0,-1,0}, {1,0,0}, {-1,0,0}};
+    vertices.clear();
+    faces.clear();
+    for (int z = 0; z < width; ++z) {
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                if (!solid(x, y, z)) continue;
+                unsigned mask = 0;
+                for (int side = 0; side < 6; ++side) {
+                    if (!solid(x + neighbors[side][0], y + neighbors[side][1], z + neighbors[side][2]))
+                        mask |= 1u << side;
                 }
+                generate_geometry_helper(vertices, faces, origin(x, y, z), vertices.size(), mask);
             }
         }
     }
@@ -184,8 +182,69 @@ void create_satelite(std::vector<glm::vec4>& satelite_vertices, std::vector<glm:
     satelite_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset+4, vertex_offset+1));
     satelite_faces.push_back(glm::uvec3(vertex_offset + 2, vertex_offset+6, vertex_offset+1));
 
-    // Arbitrarily chosen left 
+    // Arbitrarily chosen left
     satelite_faces.push_back(glm::uvec3(vertex_offset + 3, vertex_offset, vertex_offset + 5));
     satelite_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset + 3, vertex_offset + 5));
 }
 
+
+std::uint64_t terrain_mesh_fingerprint(const std::vector<glm::vec4>& vertices,
+                                       const std::vector<glm::uvec3>& faces)
+{
+    std::uint64_t hash = 14695981039346656037ull;
+    auto mix = [&hash](std::uint32_t value) {
+        hash = (hash ^ value) * 1099511628211ull;
+    };
+    // Terrain positions are integer tile coordinates. Hash components explicitly
+    // so padding and GLM alignment cannot affect the fingerprint.
+    for (const auto vertex : vertices) {
+        mix(static_cast<std::uint32_t>(static_cast<std::int32_t>(vertex.x)));
+        mix(static_cast<std::uint32_t>(static_cast<std::int32_t>(vertex.y)));
+        mix(static_cast<std::uint32_t>(static_cast<std::int32_t>(vertex.z)));
+    }
+    for (const auto face : faces) {
+        mix(face.x); mix(face.y); mix(face.z);
+    }
+    return hash;
+}
+
+FrustumPlanes extract_frustum_planes(const glm::mat4& clip)
+{
+    auto row = [&](int i) { return glm::vec4(clip[0][i], clip[1][i], clip[2][i], clip[3][i]); };
+    const auto w = row(3);
+    FrustumPlanes planes = {w + row(0), w - row(0), w + row(1), w - row(1), w + row(2), w - row(2)};
+    for (auto& plane : planes) plane /= glm::length(glm::vec3(plane));
+    return planes;
+}
+
+bool intersects_frustum(const FrustumPlanes& planes, const glm::vec3& minimum, const glm::vec3& maximum)
+{
+    const auto center = (minimum + maximum) * .5f;
+    const auto extent = (maximum - minimum) * .5f;
+    for (auto plane : planes) {
+        const auto normal = glm::vec3(plane);
+        const float radius = glm::dot(glm::abs(normal), extent);
+        if (glm::dot(normal, center) + plane.w + radius < -0.001f) return false;
+    }
+    return true;
+}
+
+void cull_cloud_faces(const std::vector<glm::vec4>& vertices,
+                     const std::vector<glm::uvec3>& faces, const glm::mat4& clip,
+                     std::vector<glm::uvec3>& visible_faces)
+{
+    const auto planes = extract_frustum_planes(clip);
+    visible_faces.clear();
+    // The mesh generator keeps each cube's surface triangles together.
+    std::size_t last_cube = vertices.size();
+    bool visible = false;
+    for (auto face : faces) {
+        const std::size_t cube = (face.x / 8) * 8;
+        if (cube != last_cube) {
+            const auto minimum = glm::vec3(vertices[cube]);
+            visible = intersects_frustum(planes, minimum, minimum + glm::vec3(kTileLen));
+            last_cube = cube;
+        }
+        if (visible) visible_faces.push_back(face);
+    }
+}

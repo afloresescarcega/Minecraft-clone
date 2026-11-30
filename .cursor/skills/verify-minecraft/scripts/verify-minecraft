@@ -12,7 +12,7 @@ Commands:
   new                                          Create a scratch run directory and print its path
   test                                         Run the unit test suite (./run_tests.sh)
   build                                        Incremental Release build into ./build
-  start RUN_DIR [--debug-overlay] [--debug-log]
+  start RUN_DIR [--debug-overlay] [--debug-log] [--free-cursor]
                                                Build if needed, launch app in background, wait until ready
   status RUN_DIR                               Check PID, window, OpenGL errors, and latest telemetry
   capture RUN_DIR [LABEL]                      Save a real rendered framebuffer JPEG via SIGUSR1
@@ -120,7 +120,7 @@ case "$cmd" in
     app_args=(--screenshot-dir "$evidence")
     while (($# > 0)); do
       case "$1" in
-        --debug-overlay|--debug-log) app_args+=("$1") ;;
+        --debug-overlay|--debug-log|--free-cursor) app_args+=("$1") ;;
         *) echo "Unknown start flag: $1" >&2; exit 2 ;;
       esac
       shift

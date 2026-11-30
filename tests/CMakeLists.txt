@@ -55,6 +55,7 @@ gtest_discover_tests(debuggl_test)
 # GUI tests - build with stubbed OpenGL/GLFW headers and GLM
 add_executable(gui_test
   gui_test.cpp
+  ${CMAKE_SOURCE_DIR}/src/procedure_geometry.cc
   ${CMAKE_SOURCE_DIR}/src/gui.cc
 )
 

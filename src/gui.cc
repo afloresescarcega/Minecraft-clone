@@ -186,13 +186,7 @@ bool GUI::checkCollision(float x, float eye_y, float feet_y, float z, float d_x,
 	return feet_y < 55.0 && (top_height > 0.0 || bottom_height > 0.0);
 }
 
-void GUI::applyMovement(float speed, const glm::vec3& direction) {
-	glm::vec3 movement;
-	if (fps_mode_) {
-		movement = speed * glm::vec3(1.0f, 0.0f, 1.0f) * direction;
-	} else {
-		movement = speed * direction;
-	}
+void GUI::applyMovement(const glm::vec3& movement) {
 	displacement_ += movement;
 	eye_ += movement;
 	wrapEyePosition();
@@ -214,10 +208,20 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 {
     moving_forward = false;
     glm::vec3 directup = glm::vec3(0.0f, 1.0f, 0.0f);
+    glm::vec3 forward = look_;
+    if (fps_mode_) {
+        forward.y = 0.0f;
+        const float horizontal_length = glm::length(forward);
+        if (horizontal_length > 0.0f) {
+            forward /= horizontal_length;
+        } else {
+            forward = glm::vec3(-sin(glm::radians(yaw)), 0.0f, -cos(glm::radians(yaw)));
+        }
+    }
 	if (key == GLFW_KEY_W && action != GLFW_RELEASE) { // Forward
         moving_forward = true;
 
-		glm::vec3 movement = fps_mode_ ? zoom_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * look_ : zoom_speed_ * look_;
+		glm::vec3 movement = zoom_speed_ * forward;
 		glm::vec3 pred_eye = eye_ + movement;
 		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
 
@@ -225,7 +229,7 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 
         if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
 			last_move_blocked = false;
-			applyMovement(zoom_speed_, look_);
+			applyMovement(movement);
 			if (!fps_mode_) {
 				std:: cout << eye_.y << std::endl;
 				std:: cout << eye_.y << std::endl;
@@ -237,7 +241,7 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 	} else if (key == GLFW_KEY_S) { // Backward
 		moving_forward = true;
 
-		glm::vec3 movement = fps_mode_ ? -zoom_speed_ * glm::vec3(1.0f, 0.0f, 1.0f) * look_ : -zoom_speed_ * look_;
+		glm::vec3 movement = -zoom_speed_ * forward;
 		glm::vec3 pred_eye = eye_ + movement;
 		glm::vec3 pred_displacement = displacement_ + glm::dvec3(movement);
 
@@ -245,7 +249,7 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 
         if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
 			last_move_blocked = false;
-			applyMovement(-zoom_speed_, look_);
+			applyMovement(movement);
         } else {
 			last_move_blocked = true;
 			++blocked_move_count;
@@ -261,7 +265,7 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 
         if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
 			last_move_blocked = false;
-			applyMovement(-pan_speed_, tangent_);
+			applyMovement(movement);
         } else {
 			last_move_blocked = true;
 			++blocked_move_count;
@@ -277,7 +281,7 @@ bool GUI::captureWASDUPDOWN(int key, int action)
 
         if (!checkCollision(coords.x, coords.eye_y, coords.feet_y, coords.z, coords.d_x, coords.d_y, coords.d_z)) {
 			last_move_blocked = false;
-			applyMovement(pan_speed_, tangent_);
+			applyMovement(movement);
         } else {
 			last_move_blocked = true;
 			++blocked_move_count;

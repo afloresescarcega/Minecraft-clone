@@ -2,6 +2,7 @@
 #define DEBUG_OVERLAY_DATA_H
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <string>
 #include <vector>
@@ -9,9 +10,10 @@
 #include <glm/glm.hpp>
 
 struct DebugCliOptions {
-    bool debug_overlay = false;
-    bool debug_log = false;
+    bool debug_overlay = true;
+    bool debug_log = true;
     bool show_help = false;
+    bool free_cursor = false;
     std::string screenshot_dir = ".";
 };
 
@@ -99,6 +101,8 @@ struct SceneMetrics {
     float sky_time = 0.0f;
     std::size_t gl_error_count = 0;
     unsigned int last_gl_error = 0;
+    std::uint64_t terrain_fingerprint = 0;
+    std::size_t cloud_total_triangles = 0;
 };
 
 struct DebugReadout {
