@@ -1,8 +1,9 @@
 #include "procedure_geometry.h"
 #include "config.h"
 
-#include <iostream>
 #include <algorithm>
+#include <array>
+#include <iostream>
 #include <map>
 
 
@@ -11,18 +12,18 @@ void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
                         glm::vec4 origin,
                         std::size_t vertex_offset, unsigned face_mask = 63, float size = kTileLen)
 {
-    static constexpr float kCorners[8][3] = {
-        {0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
-        {1, 0, 1}, {0, 0, 1}, {1, 1, 1}, {0, 1, 1},
-    };
-    static constexpr unsigned kFaces[6][6] = {
-        {2, 1, 0, 3, 2, 0}, // front
-        {7, 5, 4, 6, 7, 4}, // back
-        {6, 2, 3, 7, 6, 3}, // top
-        {1, 4, 5, 0, 1, 5}, // bottom
-        {6, 4, 1, 2, 6, 1}, // right
-        {3, 0, 5, 7, 3, 5}, // left
-    };
+    static constexpr std::array<std::array<float, 3>, 8> kCorners = {{
+        {{0, 0, 0}}, {{1, 0, 0}}, {{1, 1, 0}}, {{0, 1, 0}},
+        {{1, 0, 1}}, {{0, 0, 1}}, {{1, 1, 1}}, {{0, 1, 1}},
+    }};
+    static constexpr std::array<std::array<unsigned, 6>, 6> kFaces = {{
+        {{2, 1, 0, 3, 2, 0}}, // front
+        {{7, 5, 4, 6, 7, 4}}, // back
+        {{6, 2, 3, 7, 6, 3}}, // top
+        {{1, 4, 5, 0, 1, 5}}, // bottom
+        {{6, 4, 1, 2, 6, 1}}, // right
+        {{3, 0, 5, 7, 3, 5}}, // left
+    }};
     for (const auto& c : kCorners)
         obj_vertices.emplace_back(origin.x + c[0] * size, origin.y + c[1] * size, origin.z + c[2] * size, 1.0f);
     for (unsigned side = 0; side < 6; ++side) {

@@ -65,7 +65,7 @@ void DebugOverlay::draw(int width, int height, const DebugReadout& readout, bool
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    pass_->updateVBO(0, vertices.data(), vertices.size());
+    pass_->updateVBO(0, floatBufferData(vertices), vertices.size());
     pass_->setup();
     glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
 

@@ -189,8 +189,8 @@ int main(int argc, char* argv[])
     const auto terrain_noise = make_texture("noise_permutation", []() { return 0u; }, 0,
                                            [terrain_noise_texture]() { return terrain_noise_texture; });
     RenderDataInput floor_pass_input;
-    floor_pass_input.assign(0, "vertex_position", floor_render_vertices.data(), floor_render_vertices.size(), 4, GL_FLOAT);
-    floor_pass_input.assign(1, "normal", floor_render_normals.data(), floor_render_normals.size(), 3, GL_FLOAT);
+    floor_pass_input.assign(0, "vertex_position", floatBufferData(floor_render_vertices), floor_render_vertices.size(), 4, GL_FLOAT);
+    floor_pass_input.assign(1, "normal", floatBufferData(floor_render_normals), floor_render_normals.size(), 3, GL_FLOAT);
     RenderPass floor_pass(floor_vao,
             floor_pass_input,
             { floor_vertex_shader, nullptr, floor_fragment_shader},
@@ -215,7 +215,7 @@ int main(int argc, char* argv[])
     cloud_draw_counts.reserve(cloud_batches.size());
     cloud_draw_offsets.reserve(cloud_batches.size());
     RenderDataInput clouds_pass_input;
-    clouds_pass_input.assign(0, "vertex_position", cloud_vertices.data(), cloud_vertices.size(), 4, GL_FLOAT);
+    clouds_pass_input.assign(0, "vertex_position", floatBufferData(cloud_vertices), cloud_vertices.size(), 4, GL_FLOAT);
     clouds_pass_input.assignIndex(cloud_faces.data(), cloud_faces.size(), 3);
     RenderPass clouds_pass(-1,
             clouds_pass_input,
@@ -227,7 +227,7 @@ int main(int argc, char* argv[])
     // sun/moon render pass
     create_satelite(satelite_vertices, satelite_faces);
     RenderDataInput satelite_pass_input;
-    satelite_pass_input.assign(0, "vertex_position", satelite_vertices.data(), satelite_vertices.size(), 4, GL_FLOAT);
+    satelite_pass_input.assign(0, "vertex_position", floatBufferData(satelite_vertices), satelite_vertices.size(), 4, GL_FLOAT);
     satelite_pass_input.assignIndex(satelite_faces.data(), satelite_faces.size(), 3);
     RenderPass satelite_pass(-1,
             satelite_pass_input,
@@ -295,8 +295,8 @@ int main(int argc, char* argv[])
         world_displace_copy = gui.getWorldOrigin();
         if (terrain.update(world_displace_copy)) {
             create_flat_shaded_mesh(floor_vertices, floor_faces, floor_render_vertices, floor_render_normals);
-            floor_pass.updateVBO(0, floor_render_vertices.data(), floor_render_vertices.size());
-            floor_pass.updateVBO(1, floor_render_normals.data(), floor_render_normals.size());
+            floor_pass.updateVBO(0, floatBufferData(floor_render_vertices), floor_render_vertices.size());
+            floor_pass.updateVBO(1, floatBufferData(floor_render_normals), floor_render_normals.size());
         }
 		if (draw_floor) {
 			cull_mesh_batches(terrain.batches(), *mats.projection * *mats.view, visible_terrain_batches);

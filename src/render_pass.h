@@ -3,11 +3,23 @@
 
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include "shader_uniform.h"
 
 struct RenderInputMeta;
+
+class RenderPassError : public std::runtime_error {
+public:
+	using std::runtime_error::runtime_error;
+};
+
+template <typename Vec>
+const float* floatBufferData(const std::vector<Vec>& values)
+{
+	return values.empty() ? nullptr : &values.front().x;
+}
 
 class RenderDataInput {
 public:
@@ -16,11 +28,11 @@ public:
 
 	void assign(int position,
 	            const std::string& name,
-	            const void *data,
+	            const float* data,
 	            size_t nelements,
 	            size_t element_length,
 	            int element_type);
-	void assignIndex(const void *data, size_t nelements, size_t element_length);
+	void assignIndex(const glm::uvec3* data, size_t nelements, size_t element_length);
 
 	int getNBuffers() const;
 	const RenderInputMeta& getBufferMeta(int i) const;
@@ -36,19 +48,21 @@ class RenderPass {
 public:
 	RenderPass(int vao,
 	           const RenderDataInput& input,
-	           const std::vector<const char*> shaders,
-	           const std::vector<ShaderUniformPtr> uniforms,
-	           const std::vector<const char*> output);
+	           const std::vector<const char*>& shaders,
+	           const std::vector<ShaderUniformPtr>& uniforms,
+	           const std::vector<const char*>& output);
 	~RenderPass();
 
-	void updateVBO(int position, const void* data, size_t nelement);
+	void updateVBO(int position, const float* data, size_t nelement);
 	void setup();
 private:
 	int vao_;
 	RenderDataInput input_;
 	std::vector<ShaderUniformPtr> uniforms_;
-	std::vector<unsigned> glbuffers_, unilocs_;
-	unsigned vs_ = 0, fs_ = 0;
+	std::vector<unsigned> glbuffers_;
+	std::vector<unsigned> unilocs_;
+	unsigned vs_ = 0;
+	unsigned fs_ = 0;
 	unsigned sp_ = 0;
 
 	static unsigned compileShader(const char*, int type);

@@ -121,7 +121,7 @@ RenderDataInput::~RenderDataInput() = default;
 
 void RenderDataInput::assign(int /*position*/,
                              const std::string& name,
-                             const void* /*data*/,
+                             const float* /*data*/,
                              size_t /*nelements*/,
                              size_t /*element_length*/,
                              int /*element_type*/)
@@ -131,9 +131,9 @@ void RenderDataInput::assign(int /*position*/,
 
 RenderPass::RenderPass(int vao,
                        const RenderDataInput& /*input*/,
-                       const std::vector<const char*> /*shaders*/,
-                       const std::vector<ShaderUniformPtr> /*uniforms*/,
-                       const std::vector<const char*> /*output*/)
+                       const std::vector<const char*>& /*shaders*/,
+                       const std::vector<ShaderUniformPtr>& /*uniforms*/,
+                       const std::vector<const char*>& /*output*/)
     : vao_(vao)
 {
     ++glState().created_passes;
@@ -141,7 +141,7 @@ RenderPass::RenderPass(int vao,
 
 RenderPass::~RenderPass() = default;
 
-void RenderPass::updateVBO(int /*position*/, const void* /*data*/, size_t nelement)
+void RenderPass::updateVBO(int /*position*/, const float* /*data*/, size_t nelement)
 {
     ++glState().vbo_updates;
     glState().last_vbo_elements = nelement;
@@ -235,4 +235,17 @@ TEST_F(DebugOverlayGlTest, SavesFramebufferScreenshotAndValidatesDimensions)
     glState().save_jpeg_result = false;
     EXPECT_FALSE(saveFramebufferScreenshot("/tmp/fail.jpg", 2, 2)); // NOSONAR - mocked SaveJPEG; no filesystem I/O
     EXPECT_EQ(glState().saved_path, "/tmp/fail.jpg"); // NOSONAR - mocked SaveJPEG; no filesystem I/O
+}
+
+TEST(RenderPassHeaderTest, FloatBufferDataHandlesEmptyAndNonEmptyVectors)
+{
+    const std::vector<glm::vec3> empty3;
+    const std::vector<glm::vec3> non_empty3 = {{1.0f, 2.0f, 3.0f}};
+    const std::vector<glm::vec4> empty4;
+    const std::vector<glm::vec4> non_empty4 = {{4.0f, 5.0f, 6.0f, 1.0f}};
+
+    EXPECT_EQ(floatBufferData(empty3), nullptr);
+    EXPECT_EQ(floatBufferData(non_empty3), &non_empty3.front().x);
+    EXPECT_EQ(floatBufferData(empty4), nullptr);
+    EXPECT_EQ(floatBufferData(non_empty4), &non_empty4.front().x);
 }
