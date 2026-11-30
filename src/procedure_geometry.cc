@@ -3,6 +3,7 @@
 
 #include <iostream>
 #include <algorithm>
+#include <map>
 
 
 void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
@@ -260,22 +261,59 @@ bool intersects_frustum(const FrustumPlanes& planes, const glm::vec3& minimum, c
     });
 }
 
-void cull_cloud_faces(const std::vector<glm::vec4>& vertices,
-                     const std::vector<glm::uvec3>& faces, const glm::mat4& clip,
-                     std::vector<glm::uvec3>& visible_faces)
+std::vector<CloudBatch> batch_cloud_faces(const std::vector<glm::vec4>& vertices,
+                                        std::vector<glm::uvec3>& faces)
+{
+    constexpr float batch_width = 80.0f;
+    std::map<std::pair<int, int>, std::vector<glm::uvec3>> groups;
+    for (const auto face : faces) {
+        const auto cell = vertices[(face.x / 8) * 8];
+        const auto key = std::make_pair(static_cast<int>(std::floor(cell.x / batch_width)),
+                                        static_cast<int>(std::floor(cell.z / batch_width)));
+        groups[key].push_back(face);
+    }
+    std::vector<CloudBatch> batches;
+    faces.clear();
+    for (const auto& group : groups) {
+        const auto& triangles = group.second;
+        auto minimum = glm::vec3(vertices[(triangles.front().x / 8) * 8]);
+        auto maximum = minimum + glm::vec3(kTileLen);
+        for (const auto face : triangles) {
+            const auto cell = glm::vec3(vertices[(face.x / 8) * 8]);
+            minimum = glm::min(minimum, cell);
+            maximum = glm::max(maximum, cell + glm::vec3(kTileLen));
+        }
+        batches.push_back({minimum, maximum, faces.size(), triangles.size()});
+        faces.insert(faces.end(), triangles.begin(), triangles.end());
+    }
+    return batches;
+}
+
+void cull_cloud_batches(const std::vector<CloudBatch>& batches, const glm::mat4& clip,
+                       std::vector<CloudBatch>& visible_batches)
 {
     const auto planes = extract_frustum_planes(clip);
-    visible_faces.clear();
-    // The mesh generator keeps each cube's surface triangles together.
-    std::size_t last_cube = vertices.size();
-    bool visible = false;
-    for (auto face : faces) {
-        const std::size_t cube = (face.x / 8) * 8;
-        if (cube != last_cube) {
-            const auto minimum = glm::vec3(vertices[cube]);
-            visible = intersects_frustum(planes, minimum, minimum + glm::vec3(kTileLen));
-            last_cube = cube;
+    visible_batches.clear();
+    for (const auto& batch : batches) {
+        if (intersects_frustum(planes, batch.minimum, batch.maximum)) visible_batches.push_back(batch);
+    }
+}
+
+void create_flat_shaded_mesh(const std::vector<glm::vec4>& vertices,
+                             const std::vector<glm::uvec3>& faces,
+                             std::vector<glm::vec4>& positions,
+                             std::vector<glm::vec3>& normals)
+{
+    positions.clear();
+    normals.clear();
+    positions.reserve(faces.size() * 3);
+    normals.reserve(faces.size() * 3);
+    for (const auto face : faces) {
+        const auto a = vertices[face.x], b = vertices[face.y], c = vertices[face.z];
+        const auto normal = glm::normalize(glm::cross(glm::vec3(b - a), glm::vec3(c - a)));
+        for (const auto index : {face.x, face.y, face.z}) {
+            positions.push_back(vertices[index]);
+            normals.push_back(normal);
         }
-        if (visible) visible_faces.push_back(face);
     }
 }

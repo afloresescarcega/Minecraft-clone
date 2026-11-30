@@ -921,28 +921,75 @@ TEST(CloudFrustumTest, HandlesNearFarAndBehindCamera) {
     EXPECT_FALSE(intersects_frustum(planes, {-1,-1,-1100}, {1,1,-1050}));
 }
 
-TEST_F(GUITest, CloudCullingReactsToCameraTurnsAndKeepsCompleteVisibleBlocks) {
-    GUI gui(window, pn);
+TEST_F(GUITest, CloudBatchesPreserveEverySurfaceAndEncloseTheirTriangles) {
     std::vector<glm::vec4> vertices;
-    std::vector<glm::uvec3> faces, upward, downward;
+    std::vector<glm::uvec3> faces;
     create_clouds(vertices, faces, glm::vec3(0), pn);
+    auto original = faces;
+    const auto batches = batch_cloud_faces(vertices, faces);
+    ASSERT_FALSE(batches.empty());
+    EXPECT_LT(batches.size(), 1000u);
+    auto less = [](const glm::uvec3& a, const glm::uvec3& b) {
+        return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z);
+    };
+    auto sorted = faces;
+    std::sort(original.begin(), original.end(), less);
+    std::sort(sorted.begin(), sorted.end(), less);
+    EXPECT_TRUE(original == sorted);
+    std::size_t next = 0;
+    for (const auto& batch : batches) {
+        EXPECT_EQ(batch.first_triangle, next);
+        for (std::size_t i = next; i < next + batch.triangle_count; ++i) {
+            for (int corner = 0; corner < 3; ++corner) {
+                const auto v = glm::vec3(vertices[faces[i][corner]]);
+                EXPECT_TRUE(glm::all(glm::greaterThanEqual(v, batch.minimum)));
+                EXPECT_TRUE(glm::all(glm::lessThanEqual(v, batch.maximum)));
+            }
+        }
+        next += batch.triangle_count;
+    }
+    EXPECT_EQ(next, faces.size());
+}
+
+TEST_F(GUITest, CloudBatchCullingKeepsAllVisibleCubesAcrossTurnsAndWorldShifts) {
+    std::vector<glm::vec4> vertices;
+    std::vector<glm::uvec3> faces;
+    create_clouds(vertices, faces, glm::vec3(0), pn);
+    const auto batches = batch_cloud_faces(vertices, faces);
+    std::vector<CloudBatch> visible;
     const auto projection = glm::perspective(glm::radians(45.0f), 4.0f/3.0f, .1f, 1000.0f);
-    const glm::vec3 eye(50, 65, 50);
-    cull_cloud_faces(vertices, faces, projection * glm::lookAt(eye, eye + glm::vec3(0,1,-.2f), glm::vec3(0,0,1)), upward);
-    cull_cloud_faces(vertices, faces, projection * glm::lookAt(eye, eye + glm::vec3(0,-1,-.2f), glm::vec3(0,0,1)), downward);
-    EXPECT_GT(upward.size(), 0u);
-    EXPECT_LT(upward.size(), faces.size());
-    EXPECT_TRUE(downward.empty());
-    const auto planes = extract_frustum_planes(projection * glm::lookAt(eye, eye + glm::vec3(0,1,-.2f), glm::vec3(0,0,1)));
-    std::size_t visible_index = 0;
-    for (auto face : faces) {
-        const auto minimum = glm::vec3(vertices[(face.x / 8) * 8]);
-        if (intersects_frustum(planes, minimum, minimum + glm::vec3(kTileLen))) {
-            ASSERT_LT(visible_index, upward.size());
-            EXPECT_TRUE(face == upward[visible_index++]);
+    const glm::vec3 eye(50,65,50);
+    for (const auto origin : {glm::vec3(0), glm::vec3(-100,0,200)}) {
+        for (const auto look : {glm::vec3(0,1,-.2f), glm::vec3(1,1,0), glm::vec3(0,-1,-.2f)}) {
+            const auto clip = projection * glm::lookAt(eye, eye + look, glm::vec3(0,0,1)) *
+                              glm::translate(glm::mat4(1), -origin);
+            cull_cloud_batches(batches, clip, visible);
+            if (look.y < 0) EXPECT_TRUE(visible.empty());
+            else {
+                EXPECT_FALSE(visible.empty());
+                EXPECT_LT(visible.size(), batches.size());
+            }
+            const auto planes = extract_frustum_planes(clip);
+            for (const auto& batch : batches) {
+                const bool drawn = std::any_of(visible.begin(), visible.end(), [&](const CloudBatch& b) {
+                    return b.first_triangle == batch.first_triangle;
+                });
+                if (drawn) continue;
+                for (std::size_t i = batch.first_triangle; i < batch.first_triangle + batch.triangle_count; ++i) {
+                    const auto cell = glm::vec3(vertices[(faces[i].x / 8) * 8]);
+                    ASSERT_FALSE(intersects_frustum(planes, cell, cell + glm::vec3(kTileLen)));
+                }
+            }
         }
     }
-    EXPECT_EQ(visible_index, upward.size());
+}
+
+TEST(CloudFrustumTest, EmptyCloudMeshHasNoDrawBatches) {
+    std::vector<glm::uvec3> faces;
+    const auto batches = batch_cloud_faces({}, faces);
+    std::vector<CloudBatch> visible;
+    cull_cloud_batches(batches, glm::mat4(1), visible);
+    EXPECT_TRUE(visible.empty());
 }
 
 TEST_F(GUITest, FirstMouseSampleDoesNotRotateCamera) {
@@ -1246,4 +1293,23 @@ TEST_F(GUITest, VerticalPhysicsMatchesMinecraftTiming) {
     }
     EXPECT_NEAR(fall_time, 0.91f, 0.02f);
     EXPECT_NEAR(kGravity / kAirDrag / kTileLen, 78.4f, 0.1f);
+}
+
+TEST(TerrainRenderingTest, FlatMeshPreservesSurfacePositionsAndOutwardLightingNormals) {
+    const std::vector<glm::vec4> vertices = {{0,0,0,1}, {5,0,0,1}, {0,0,5,1}, {0,5,0,1}};
+    const std::vector<glm::uvec3> faces = {{0,2,1}, {0,3,2}};
+    std::vector<glm::vec4> positions;
+    std::vector<glm::vec3> normals;
+    create_flat_shaded_mesh(vertices, faces, positions, normals);
+    ASSERT_EQ(positions.size(), 6u);
+    ASSERT_EQ(normals.size(), 6u);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_TRUE(positions[i] == vertices[faces[0][i]]);
+        EXPECT_TRUE(normals[i] == glm::vec3(0,1,0));
+        EXPECT_TRUE(positions[i+3] == vertices[faces[1][i]]);
+        EXPECT_TRUE(normals[i+3] == glm::vec3(1,0,0));
+    }
+    create_flat_shaded_mesh({}, {}, positions, normals);
+    EXPECT_TRUE(positions.empty());
+    EXPECT_TRUE(normals.empty());
 }

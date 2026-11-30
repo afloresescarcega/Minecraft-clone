@@ -6,6 +6,8 @@
 #include "debug_overlay.h"
 #include "debug_log.h"
 #include "gui.h"
+#include "performance_run.h"
+#include "terrain_noise.h"
 
 #include <algorithm>// clamp
 #include <csignal>
@@ -47,8 +49,14 @@ const char* fragment_shader =
 #include "shaders/default.frag"
 ;
 
+const char* floor_vertex_shader =
+#include "shaders/floor.vert"
+;
 const char* floor_fragment_shader =
 #include "shaders/floor.frag"
+;
+const char* cloud_vertex_shader =
+#include "shaders/cloud.vert"
 ;
 const char* cloud_fragment_shader = 
 #include "shaders/cloud.frag"
@@ -119,9 +127,10 @@ GLFWwindow* init_glefw()
 int main(int argc, char* argv[])
 {
 	const DebugCliOptions cli_options = parseDebugCliOptions(argc, argv);
+    PerformanceRun benchmark(argc, argv);
 	if (cli_options.show_help) {
 		std::cout << "Usage: " << argv[0]
-		          << " [--no-debug-overlay] [--no-debug-log] [--screenshot-dir DIR] [--free-cursor]\n";
+		          << " [--no-debug-overlay] [--no-debug-log] [--screenshot-dir DIR] [--free-cursor] [--benchmark CSV] [--profile-render]\n";
 		return EXIT_SUCCESS;
 	}
 
@@ -151,6 +160,9 @@ int main(int argc, char* argv[])
     terrain.update(gui.getWorldOrigin());
     const auto& floor_vertices = terrain.vertices();
     const auto& floor_faces = terrain.faces();
+    std::vector<glm::vec4> floor_render_vertices;
+    std::vector<glm::vec3> floor_render_normals;
+    create_flat_shaded_mesh(floor_vertices, floor_faces, floor_render_vertices, floor_render_normals);
 
     std::vector<glm::vec4> cloud_vertices;
 	std::vector<glm::uvec3> cloud_faces;
@@ -210,33 +222,42 @@ int main(int argc, char* argv[])
     // Floor render pass
 
 
+    const GLuint terrain_noise_texture = createTerrainNoiseTexture();
+    const auto terrain_noise = make_texture("noise_permutation", []() { return 0u; }, 0,
+                                           [&]() { return terrain_noise_texture; });
     RenderDataInput floor_pass_input;
-    floor_pass_input.assign(0, "vertex_position", floor_vertices.data(), floor_vertices.size(), 4, GL_FLOAT);
-    floor_pass_input.assignIndex(floor_faces.data(), floor_faces.size(), 3);
+    floor_pass_input.assign(0, "vertex_position", floor_render_vertices.data(), floor_render_vertices.size(), 4, GL_FLOAT);
+    floor_pass_input.assign(1, "normal", floor_render_normals.data(), floor_render_normals.size(), 3, GL_FLOAT);
     RenderPass floor_pass(floor_vao,
             floor_pass_input,
-            { vertex_shader, geometry_shader, floor_fragment_shader},
-            { floor_model, std_view, std_proj, std_light, std_world_dis },
+            { floor_vertex_shader, nullptr, floor_fragment_shader},
+            { floor_model, std_view, std_proj, std_light, std_world_dis, terrain_noise },
             { "fragment_color" }
             );
 
     
 
-    std::vector<glm::uvec3> visible_cloud_faces;
+    std::vector<CloudBatch> visible_cloud_batches;
+    std::vector<GLsizei> cloud_draw_counts;
+    std::vector<const void*> cloud_draw_offsets;
+    std::size_t visible_cloud_triangles = 0;
 
     const auto cloud_model = make_uniform<glm::mat4>("model", [&gui]() {
         return glm::translate(glm::mat4(1), -gui.getWorldOrigin());
     });
-    const auto cloud_origin = make_uniform<glm::vec3>("world_displacement", []() { return glm::vec3(0); });
     // Clouds render pass
     create_clouds(cloud_vertices, cloud_faces, gui.getDisplacement(), pn);
+    const auto cloud_batches = batch_cloud_faces(cloud_vertices, cloud_faces);
+    visible_cloud_batches.reserve(cloud_batches.size());
+    cloud_draw_counts.reserve(cloud_batches.size());
+    cloud_draw_offsets.reserve(cloud_batches.size());
     RenderDataInput clouds_pass_input;
     clouds_pass_input.assign(0, "vertex_position", cloud_vertices.data(), cloud_vertices.size(), 4, GL_FLOAT);
     clouds_pass_input.assignIndex(cloud_faces.data(), cloud_faces.size(), 3);
     RenderPass clouds_pass(-1,
             clouds_pass_input,
-            { vertex_shader, geometry_shader, cloud_fragment_shader},
-            { cloud_model, std_view, std_proj, std_light, cloud_origin },
+            { cloud_vertex_shader, nullptr, cloud_fragment_shader},
+            { cloud_model, std_view, std_proj },
             { "fragment_color" }
             );
 
@@ -263,6 +284,7 @@ int main(int argc, char* argv[])
     last_frame = std::chrono::steady_clock::now();
 
     while (!glfwWindowShouldClose(window)) {
+        const auto benchmark_start = std::chrono::steady_clock::now();
         glfwPollEvents();
         const auto now = std::chrono::steady_clock::now();
         const std::chrono::duration<double> frame_duration = now - last_frame;
@@ -271,7 +293,8 @@ int main(int argc, char* argv[])
         const bool jumped_this_frame = gui.just_jumped;
         if (jumped_this_frame) jump_tracker.onTakeoff(gui.eye_.y);
         if (!glfwGetWindowAttrib(window, GLFW_FOCUSED)) gui.resetInput();
-        gui.update(frame_duration.count());
+        benchmark.input(gui);
+        gui.update(benchmark.enabled() ? 1.0 / 60.0 : frame_duration.count());
         jump_tracker.update(gui.fps_mode_, jumped_this_frame, gui.feet_above_ground, gui.eye_.y);
         time = static_cast<float>(std::fmod(gui.getCurrentPlayTime() / kSkyHalfCycleSeconds, 2.0));
         const float time_diff = time - std::floor(time);
@@ -305,19 +328,21 @@ int main(int argc, char* argv[])
 		gui.updateMatrices();
 		mats = gui.getMatrixPointers();
 
+        const auto terrain_start = std::chrono::steady_clock::now();
         world_displace_copy = gui.getWorldOrigin();
         if (terrain.update(world_displace_copy)) {
-            floor_pass.updateVBO(0, floor_vertices.data(), floor_vertices.size());
-            floor_pass.updateIndex(floor_faces);
+            create_flat_shaded_mesh(floor_vertices, floor_faces, floor_render_vertices, floor_render_normals);
+            floor_pass.updateVBO(0, floor_render_vertices.data(), floor_render_vertices.size());
+            floor_pass.updateVBO(1, floor_render_normals.data(), floor_render_normals.size());
         }
 		if (draw_floor) {
 			floor_pass.setup();
 			// Draw our triangles.
-			CHECK_GL_ERROR(glDrawElements(GL_TRIANGLES,
-			                              floor_faces.size() * 3,
-			                              GL_UNSIGNED_INT, 0));
+			CHECK_GL_ERROR(glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(floor_render_vertices.size())));
 		}
 
+        if (benchmark.profile()) glFinish();
+        const auto terrain_end = std::chrono::steady_clock::now();
         // Draw the opaque sun/moon before translucent clouds.
         satelite_pass.setup();
         // Draw our triangles.
@@ -327,16 +352,26 @@ int main(int argc, char* argv[])
         // Cloud color is uniform white, so alpha compositing is order independent.
         // Keep opaque depth testing, but never let translucent clouds occlude each other.
         CHECK_GL_ERROR(glDepthMask(GL_FALSE));
-        cull_cloud_faces(cloud_vertices, cloud_faces, *mats.projection * *mats.view *
-            glm::translate(glm::mat4(1), -gui.getWorldOrigin()), visible_cloud_faces);
-        clouds_pass.updateIndex(visible_cloud_faces);
+        const auto cull_start = std::chrono::steady_clock::now();
+        cull_cloud_batches(cloud_batches, *mats.projection * *mats.view *
+            glm::translate(glm::mat4(1), -gui.getWorldOrigin()), visible_cloud_batches);
+        cloud_draw_counts.clear();
+        cloud_draw_offsets.clear();
+        visible_cloud_triangles = 0;
+        for (const auto& batch : visible_cloud_batches) {
+            cloud_draw_counts.push_back(static_cast<GLsizei>(batch.triangle_count * 3));
+            cloud_draw_offsets.push_back(reinterpret_cast<const void*>(batch.first_triangle * sizeof(glm::uvec3)));
+            visible_cloud_triangles += batch.triangle_count;
+        }
+        const auto cull_end = std::chrono::steady_clock::now();
         clouds_pass.setup();
         // Draw our triangles.
-        CHECK_GL_ERROR(glDrawElements(GL_TRIANGLES,
-                                        visible_cloud_faces.size() * 3,
-                                        GL_UNSIGNED_INT, 0));
+        CHECK_GL_ERROR(glMultiDrawElements(GL_TRIANGLES, cloud_draw_counts.data(), GL_UNSIGNED_INT,
+                                          cloud_draw_offsets.data(), static_cast<GLsizei>(cloud_draw_counts.size())));
 
         CHECK_GL_ERROR(glDepthMask(GL_TRUE));
+        if (benchmark.profile()) glFinish();
+        const auto cloud_end = std::chrono::steady_clock::now();
 
         const DebugReadout readout{
             {window_width, window_height, frame_timing.frameCount(), frame_timing.lastFrameMs(),
@@ -346,7 +381,7 @@ int main(int argc, char* argv[])
              gui.getGroundHeight(), gui.y_velocity, jump_tracker.readout()},
             {gui.last_key_name, gui.last_move_blocked, gui.blocked_move_count},
             {draw_floor, draw_floor ? floor_faces.size() : 0, floor_faces.size(),
-             visible_cloud_faces.size(), satelite_faces.size(), sun_active, time_diff, time,
+             visible_cloud_triangles, satelite_faces.size(), sun_active, time_diff, time,
              gl_error_count, static_cast<unsigned int>(last_gl_error),
              terrain.fingerprint(), cloud_faces.size()},
         };
@@ -363,6 +398,7 @@ int main(int argc, char* argv[])
             }
         }
 
+        if (benchmark.capture()) saveFramebufferScreenshot(benchmark.capturePath(), window_width, window_height);
         bool capture_now = gui.screenshot_requested;
         gui.screenshot_requested = false;
 #ifndef _WIN32
@@ -390,12 +426,20 @@ int main(int argc, char* argv[])
         }
 
 		glfwSwapBuffers(window);
+        const auto benchmark_end = std::chrono::steady_clock::now();
+        auto milliseconds = [](auto start, auto end) {
+            return std::chrono::duration<double, std::milli>(end - start).count();
+        };
+        benchmark.record(milliseconds(benchmark_start, benchmark_end), milliseconds(cull_start, cull_end),
+                         milliseconds(terrain_start, terrain_end), milliseconds(cull_end, cloud_end), readout);
+        if (benchmark.complete()) glfwSetWindowShouldClose(window, GLFW_TRUE);
         
 	}
 	if (cli_options.debug_log && last_readout.frame.frame_count > 0) {
 		std::cout << formatDebugTelemetryLine(last_readout) << std::endl;
 	}
+    glDeleteTextures(1, &terrain_noise_texture);
 	glfwDestroyWindow(window);
 	glfwTerminate();
-	exit(EXIT_SUCCESS);
+	return EXIT_SUCCESS;
 }
