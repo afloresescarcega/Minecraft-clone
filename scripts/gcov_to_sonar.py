@@ -29,7 +29,9 @@ def merge_report(text, root, coverage):
                 line[0] |= count.isdigit() and int(count) > 0
             continue
         branch = re.match(r'\s*branch\s+(\d+)\s+(?:taken\s+(\d+)|never executed)', record)
-        if source is not None and branch and line_number in coverage.get(source, {}):
+        # GCC marks compiler-generated exception-handling edges explicitly.
+        # Keep genuine source branches, including never-executed error paths.
+        if source is not None and branch and '(throw)' not in record and line_number in coverage.get(source, {}):
             branches = coverage[source][line_number][1]
             key = int(branch[1])
             branches[key] = branches.get(key, False) or int(branch[2] or 0) > 0

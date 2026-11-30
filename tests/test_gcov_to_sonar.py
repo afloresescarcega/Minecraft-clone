@@ -29,6 +29,25 @@ class CoverageMergeTest(unittest.TestCase):
         self.assertEqual(line.get('covered'), 'false')
         self.assertEqual(line.get('coveredBranches'), '0')
 
+    def test_compiler_exception_edges_are_not_source_conditions(self):
+        root = Path.cwd().resolve()
+        merged = {}
+        report = (f'-:0:Source:{root}/src/debug_log.cc\n'
+                  '2:10:file.open(path);\n'
+                  'branch 0 taken 2 (fallthrough)\n'
+                  'branch 1 taken 0 (throw)\n'
+                  '2:11:if (file)\n'
+                  'branch 0 taken 1 (fallthrough)\n'
+                  'branch 1 taken 1\n')
+        coverage_tool.merge_report(report, root, merged)
+        document = coverage_tool.coverage_xml(merged)
+        call = document.find('./file/lineToCover[@lineNumber="10"]')
+        condition = document.find('./file/lineToCover[@lineNumber="11"]')
+        self.assertEqual(call.get('branchesToCover'), '1')
+        self.assertEqual(call.get('coveredBranches'), '1')
+        self.assertEqual(condition.get('branchesToCover'), '2')
+        self.assertEqual(condition.get('coveredBranches'), '2')
+
     def test_external_headers_are_omitted(self):
         merged = {}
         coverage_tool.merge_report('-:0:Source:/external/header.h\n2:1:code\n', Path('/project'), merged)
