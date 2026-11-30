@@ -1,64 +1,103 @@
 #include "debug_overlay_data.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace {
 
 constexpr double kStallThresholdMs = 100.0;
 constexpr double kEmaAlpha = 0.15;
 
-constexpr unsigned char kLetters[26][7] = {
-    {14, 17, 17, 31, 17, 17, 17}, // A
-    {30, 17, 17, 30, 17, 17, 30}, // B
-    {14, 17, 16, 16, 16, 17, 14}, // C
-    {30, 17, 17, 17, 17, 17, 30}, // D
-    {31, 16, 16, 30, 16, 16, 31}, // E
-    {31, 16, 16, 30, 16, 16, 16}, // F
-    {14, 17, 16, 23, 17, 17, 15}, // G
-    {17, 17, 17, 31, 17, 17, 17}, // H
-    {14,  4,  4,  4,  4,  4, 14}, // I
-    { 7,  2,  2,  2, 18, 18, 12}, // J
-    {17, 18, 20, 24, 20, 18, 17}, // K
-    {16, 16, 16, 16, 16, 16, 31}, // L
-    {17, 27, 21, 21, 17, 17, 17}, // M
-    {17, 25, 21, 19, 17, 17, 17}, // N
-    {14, 17, 17, 17, 17, 17, 14}, // O
-    {30, 17, 17, 30, 16, 16, 16}, // P
-    {14, 17, 17, 17, 21, 18, 13}, // Q
-    {30, 17, 17, 30, 20, 18, 17}, // R
-    {15, 16, 16, 14,  1,  1, 30}, // S
-    {31,  4,  4,  4,  4,  4,  4}, // T
-    {17, 17, 17, 17, 17, 17, 14}, // U
-    {17, 17, 17, 17, 17, 10,  4}, // V
-    {17, 17, 17, 21, 21, 21, 10}, // W
-    {17, 17, 10,  4, 10, 17, 17}, // X
-    {17, 17, 10,  4,  4,  4,  4}, // Y
-    {31,  1,  2,  4,  8, 16, 31}, // Z
+using GlyphBitmap = std::array<unsigned char, 7>;
+
+constexpr std::array<GlyphBitmap, 26> kLetters = {{
+    {{14, 17, 17, 31, 17, 17, 17}}, // A
+    {{30, 17, 17, 30, 17, 17, 30}}, // B
+    {{14, 17, 16, 16, 16, 17, 14}}, // C
+    {{30, 17, 17, 17, 17, 17, 30}}, // D
+    {{31, 16, 16, 30, 16, 16, 31}}, // E
+    {{31, 16, 16, 30, 16, 16, 16}}, // F
+    {{14, 17, 16, 23, 17, 17, 15}}, // G
+    {{17, 17, 17, 31, 17, 17, 17}}, // H
+    {{14,  4,  4,  4,  4,  4, 14}}, // I
+    {{ 7,  2,  2,  2, 18, 18, 12}}, // J
+    {{17, 18, 20, 24, 20, 18, 17}}, // K
+    {{16, 16, 16, 16, 16, 16, 31}}, // L
+    {{17, 27, 21, 21, 17, 17, 17}}, // M
+    {{17, 25, 21, 19, 17, 17, 17}}, // N
+    {{14, 17, 17, 17, 17, 17, 14}}, // O
+    {{30, 17, 17, 30, 16, 16, 16}}, // P
+    {{14, 17, 17, 17, 21, 18, 13}}, // Q
+    {{30, 17, 17, 30, 20, 18, 17}}, // R
+    {{15, 16, 16, 14,  1,  1, 30}}, // S
+    {{31,  4,  4,  4,  4,  4,  4}}, // T
+    {{17, 17, 17, 17, 17, 17, 14}}, // U
+    {{17, 17, 17, 17, 17, 10,  4}}, // V
+    {{17, 17, 17, 21, 21, 21, 10}}, // W
+    {{17, 17, 10,  4, 10, 17, 17}}, // X
+    {{17, 17, 10,  4,  4,  4,  4}}, // Y
+    {{31,  1,  2,  4,  8, 16, 31}}, // Z
+}};
+
+constexpr std::array<GlyphBitmap, 10> kDigits = {{
+    {{14, 17, 19, 21, 25, 17, 14}}, // 0
+    {{ 4, 12,  4,  4,  4,  4, 14}}, // 1
+    {{14, 17,  1,  2,  4,  8, 31}}, // 2
+    {{30,  1,  1, 14,  1,  1, 30}}, // 3
+    {{ 2,  6, 10, 18, 31,  2,  2}}, // 4
+    {{31, 16, 16, 30,  1,  1, 30}}, // 5
+    {{14, 16, 16, 30, 17, 17, 14}}, // 6
+    {{31,  1,  2,  4,  8,  8,  8}}, // 7
+    {{14, 17, 17, 14, 17, 17, 14}}, // 8
+    {{14, 17, 17, 15,  1,  1, 14}}, // 9
+}};
+
+constexpr GlyphBitmap kDot     = {{ 0,  0,  0,  0,  0, 12, 12}};
+constexpr GlyphBitmap kComma   = {{ 0,  0,  0,  0,  4,  4,  8}};
+constexpr GlyphBitmap kColon   = {{ 0,  4,  4,  0,  4,  4,  0}};
+constexpr GlyphBitmap kMinus   = {{ 0,  0,  0, 14,  0,  0,  0}};
+constexpr GlyphBitmap kPlus    = {{ 0,  4,  4, 31,  4,  4,  0}};
+constexpr GlyphBitmap kSlash   = {{ 1,  2,  2,  4,  8,  8, 16}};
+constexpr GlyphBitmap kPercent = {{25, 26,  2,  4,  8, 11, 19}};
+constexpr GlyphBitmap kHash    = {{10, 10, 31, 10, 31, 10, 10}};
+constexpr GlyphBitmap kLParen  = {{ 2,  4,  8,  8,  8,  4,  2}};
+constexpr GlyphBitmap kRParen  = {{ 8,  4,  2,  2,  2,  4,  8}};
+constexpr GlyphBitmap kLBrack  = {{14,  8,  8,  8,  8,  8, 14}};
+constexpr GlyphBitmap kRBrack  = {{14,  2,  2,  2,  2,  2, 14}};
+constexpr GlyphBitmap kPipe    = {{ 4,  4,  4,  4,  4,  4,  4}};
+constexpr GlyphBitmap kUnder   = {{ 0,  0,  0,  0,  0,  0, 31}};
+constexpr GlyphBitmap kEqual   = {{ 0,  0, 31,  0, 31,  0,  0}};
+constexpr GlyphBitmap kBang    = {{ 4,  4,  4,  4,  4,  0,  4}};
+constexpr GlyphBitmap kQuest   = {{14, 17,  1,  2,  4,  0,  4}};
+
+struct OverlayCanvas {
+    float inv_width;
+    float inv_height;
+    float scale;
 };
 
-constexpr unsigned char kDigits[10][7] = {
-    {14, 17, 19, 21, 25, 17, 14}, // 0
-    { 4, 12,  4,  4,  4,  4, 14}, // 1
-    {14, 17,  1,  2,  4,  8, 31}, // 2
-    {30,  1,  1, 14,  1,  1, 30}, // 3
-    { 2,  6, 10, 18, 31,  2,  2}, // 4
-    {31, 16, 16, 30,  1,  1, 30}, // 5
-    {14, 16, 16, 30, 17, 17, 14}, // 6
-    {31,  1,  2,  4,  8,  8,  8}, // 7
-    {14, 17, 17, 14, 17, 17, 14}, // 8
-    {14, 17, 17, 15,  1,  1, 14}, // 9
-};
-
-bool isFiniteVec3(const glm::vec3& v)
+bool allReadoutValuesFinite(const DebugReadout& readout)
 {
-    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
-
-bool isFiniteDVec3(const glm::dvec3& v)
-{
-    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    const std::array<double, 14> values = {{
+        readout.camera.eye.x,
+        readout.camera.eye.y,
+        readout.camera.eye.z,
+        readout.camera.displacement.x,
+        readout.camera.displacement.y,
+        readout.camera.displacement.z,
+        readout.camera.look.x,
+        readout.camera.look.y,
+        readout.camera.look.z,
+        readout.camera.yaw,
+        readout.camera.pitch,
+        readout.physics.vertical_speed,
+        readout.physics.ground_y,
+        readout.frame.frame_ms,
+    }};
+    return std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); });
 }
 
 float wrapYawDegrees(float yaw)
@@ -70,16 +109,33 @@ float wrapYawDegrees(float yaw)
     return std::fabs(wrapped) < 1e-4f ? 0.0f : wrapped;
 }
 
-template <typename... Args>
-std::string formatLine(const char* fmt, Args... args)
+const char* keyLabelOrDash(const char* last_key)
 {
-    const int needed = std::snprintf(nullptr, 0, fmt, args...);
-    if (needed <= 0) {
-        return {};
+    if (last_key != nullptr && last_key[0] != '\0') {
+        return last_key;
     }
-    std::string out(static_cast<std::size_t>(needed), '\0');
-    std::snprintf(&out[0], out.size() + 1, fmt, args...);
-    return out;
+    return "-";
+}
+
+const char* groundStateLabel(bool first_person, bool grounded, bool uppercase)
+{
+    if (!first_person) {
+        return "-";
+    }
+    if (grounded) {
+        return uppercase ? "YES" : "yes";
+    }
+    return uppercase ? "NO" : "no";
+}
+
+double effectiveAvgMs(const FrameMetrics& frame)
+{
+    return frame.avg_frame_ms > 0.0 ? frame.avg_frame_ms : frame.frame_ms;
+}
+
+double effectiveMaxMs(const FrameMetrics& frame)
+{
+    return frame.max_frame_ms > 0.0 ? frame.max_frame_ms : frame.frame_ms;
 }
 
 std::string joinTokens(const std::vector<std::string>& tokens, const char* sep)
@@ -94,7 +150,147 @@ std::string joinTokens(const std::vector<std::string>& tokens, const char* sep)
     return out;
 }
 
+std::string formatGlErrorWarning(unsigned int code)
+{
+    std::array<char, 32> buf{};
+    std::snprintf(buf.data(), buf.size(), "GL_ERR(0X%X)", code);
+    return std::string(buf.data());
+}
+
+std::string formatJumpOverlayLine(const JumpReadout& jump)
+{
+    std::array<char, 96> buf{};
+    if (jump.state == JumpReadout::State::None) {
+        std::snprintf(buf.data(), buf.size(), "JUMP #%zu -", jump.count);
+    } else if (jump.state == JumpReadout::State::Airborne) {
+        std::snprintf(buf.data(), buf.size(), "JUMP #%zu AIR  S %.2f P %.2f L -",
+                      jump.count, jump.takeoff, jump.peak);
+    } else {
+        std::snprintf(buf.data(), buf.size(), "JUMP #%zu LAND S %.2f P %.2f L %.2f",
+                      jump.count, jump.takeoff, jump.peak, jump.landing);
+    }
+    return std::string(buf.data());
+}
+
+std::string formatJumpTelemetry(const JumpReadout& jump)
+{
+    std::array<char, 96> buf{};
+    if (jump.state == JumpReadout::State::None) {
+        std::snprintf(buf.data(), buf.size(), "#%zu:none", jump.count);
+    } else if (jump.state == JumpReadout::State::Airborne) {
+        std::snprintf(buf.data(), buf.size(), "#%zu:air(%.2f,%.2f,-)",
+                      jump.count, jump.takeoff, jump.peak);
+    } else {
+        std::snprintf(buf.data(), buf.size(), "#%zu:land(%.2f,%.2f,%.2f)",
+                      jump.count, jump.takeoff, jump.peak, jump.landing);
+    }
+    return std::string(buf.data());
+}
+
+void appendRect(std::vector<glm::vec3>& vertices,
+                const OverlayCanvas& canvas,
+                float x,
+                float y,
+                float w,
+                float h,
+                DebugLineTone tone_enum)
+{
+    const auto tone = static_cast<float>(static_cast<int>(tone_enum));
+    const float left = 2.0f * x * canvas.scale * canvas.inv_width - 1.0f;
+    const float right = 2.0f * (x + w) * canvas.scale * canvas.inv_width - 1.0f;
+    const float top = 1.0f - 2.0f * y * canvas.scale * canvas.inv_height;
+    const float bottom = 1.0f - 2.0f * (y + h) * canvas.scale * canvas.inv_height;
+    vertices.emplace_back(left, top, tone);
+    vertices.emplace_back(left, bottom, tone);
+    vertices.emplace_back(right, bottom, tone);
+    vertices.emplace_back(left, top, tone);
+    vertices.emplace_back(right, bottom, tone);
+    vertices.emplace_back(right, top, tone);
+}
+
+void appendGlyphRow(std::vector<glm::vec3>& vertices,
+                    const OverlayCanvas& canvas,
+                    float x,
+                    float y,
+                    unsigned char bits,
+                    DebugLineTone tone)
+{
+    int col = 0;
+    while (col < 5) {
+        if ((bits & (1 << (4 - col))) == 0) {
+            ++col;
+            continue;
+        }
+        const int run_start = col;
+        while (col < 5 && (bits & (1 << (4 - col))) != 0) {
+            ++col;
+        }
+        appendRect(vertices,
+                   canvas,
+                   x + static_cast<float>(run_start),
+                   y,
+                   static_cast<float>(col - run_start),
+                   1.0f,
+                   tone);
+    }
+}
+
+void appendTextLine(std::vector<glm::vec3>& vertices,
+                    const OverlayCanvas& canvas,
+                    float start_x,
+                    float y,
+                    float letter_step,
+                    const DebugOverlayLine& line)
+{
+    float x = start_x;
+    for (const char ch : line.text) {
+        for (int row = 0; row < 7; ++row) {
+            const unsigned char bits = debugGlyphRow(ch, row);
+            if (bits != 0) {
+                appendGlyphRow(vertices, canvas, x, y + static_cast<float>(row), bits, line.tone);
+            }
+        }
+        x += letter_step;
+    }
+}
+
 } // namespace
+
+DebugCliOptions parseDebugCliOptions(int argc, const char* const* argv)
+{
+    DebugCliOptions options;
+    int i = 1;
+    while (i < argc) {
+        const char* arg = argv[i];
+        if (std::strcmp(arg, "--debug-overlay") == 0) {
+            options.debug_overlay = true;
+        } else if (std::strcmp(arg, "--debug-log") == 0) {
+            options.debug_log = true;
+        } else if (std::strcmp(arg, "--screenshot-dir") == 0 && i + 1 < argc) {
+            ++i;
+            options.screenshot_dir = argv[i];
+        } else if (std::strcmp(arg, "--help") == 0 || std::strcmp(arg, "-h") == 0) {
+            options.show_help = true;
+        }
+        ++i;
+    }
+    return options;
+}
+
+bool shouldLogDebugTelemetry(bool enabled, std::size_t frame_count, bool overlay_toggled)
+{
+    if (!enabled) {
+        return false;
+    }
+    return frame_count == 1 || frame_count % 60 == 0 || overlay_toggled;
+}
+
+std::string buildScreenshotPath(const std::string& dir, std::size_t index)
+{
+    std::array<char, 512> buf{};
+    std::snprintf(buf.data(), buf.size(), "%s/frame_%zu.jpg", dir.c_str(), index);
+    return std::string(buf.data());
+}
 
 void JumpTracker::onTakeoff(float eye_y)
 {
@@ -148,7 +344,7 @@ void FrameTimingTracker::recordFrame(double frame_ms)
     }
 
     double current_max = 0.0;
-    for (double sample : recent_ms_) {
+    for (const double sample : recent_ms_) {
         current_max = std::max(current_max, sample);
     }
     max_frame_ms_ = current_max;
@@ -165,24 +361,21 @@ double FrameTimingTracker::fps() const
 std::vector<std::string> evaluateDebugWarnings(const DebugReadout& readout)
 {
     std::vector<std::string> warnings;
-    if (!isFiniteVec3(readout.eye) || !isFiniteDVec3(readout.displacement) ||
-        !isFiniteVec3(readout.look) || !std::isfinite(readout.yaw) ||
-        !std::isfinite(readout.pitch) || !std::isfinite(readout.vertical_speed) ||
-        !std::isfinite(readout.ground_y) || !std::isfinite(readout.frame_ms)) {
-        warnings.push_back("NAN");
+    if (!allReadoutValuesFinite(readout)) {
+        warnings.emplace_back("NAN");
     }
-    if (readout.gl_error_count > 0) {
-        warnings.push_back(formatLine("GL_ERR(0X%X)", readout.last_gl_error));
+    if (readout.scene.gl_error_count > 0) {
+        warnings.emplace_back(formatGlErrorWarning(readout.scene.last_gl_error));
     }
-    if (readout.draw_floor && readout.terrain_ebo_capacity > 0 &&
-        readout.terrain_triangles > readout.terrain_ebo_capacity) {
-        warnings.push_back("EBO_OVERFLOW");
+    if (readout.scene.draw_floor && readout.scene.terrain_ebo_capacity > 0 &&
+        readout.scene.terrain_triangles > readout.scene.terrain_ebo_capacity) {
+        warnings.emplace_back("EBO_OVERFLOW");
     }
-    if (readout.draw_floor && readout.terrain_triangles == 0) {
-        warnings.push_back("ZERO_TERRAIN");
+    if (readout.scene.draw_floor && readout.scene.terrain_triangles == 0) {
+        warnings.emplace_back("ZERO_TERRAIN");
     }
-    if (readout.frame_count > 1 && readout.frame_ms > kStallThresholdMs) {
-        warnings.push_back("STALL");
+    if (readout.frame.frame_count > 1 && readout.frame.frame_ms > kStallThresholdMs) {
+        warnings.emplace_back("STALL");
     }
     return warnings;
 }
@@ -193,9 +386,8 @@ std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readou
     lines.reserve(11);
 
     const std::vector<std::string> warnings = evaluateDebugWarnings(readout);
-    const char* key_label = (readout.last_key && readout.last_key[0] != '\0')
-                                ? readout.last_key
-                                : "-";
+    const char* key_label = keyLabelOrDash(readout.input.last_key);
+    std::array<char, 160> buf{};
 
     lines.push_back({"DEBUG [F3 HIDE | J SHOT]", DebugLineTone::Muted, false});
     if (warnings.empty()) {
@@ -204,104 +396,56 @@ std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readou
         lines.push_back({"WARN: " + joinTokens(warnings, " "), DebugLineTone::Warning, false});
     }
 
-    lines.push_back({
-        formatLine("FB %dX%d  FPS %.1f  %.1fMS (MAX %.1f)  F#%zu",
-                   readout.fb_width, readout.fb_height, readout.fps,
-                   readout.avg_frame_ms > 0.0 ? readout.avg_frame_ms : readout.frame_ms,
-                   readout.max_frame_ms > 0.0 ? readout.max_frame_ms : readout.frame_ms,
-                   readout.frame_count),
-        DebugLineTone::Normal,
-        true,
-    });
+    std::snprintf(buf.data(), buf.size(), "FB %dX%d  FPS %.1f  %.1fMS (MAX %.1f)  F#%zu",
+                  readout.frame.fb_width, readout.frame.fb_height, readout.frame.fps,
+                  effectiveAvgMs(readout.frame), effectiveMaxMs(readout.frame),
+                  readout.frame.frame_count);
+    lines.push_back({buf.data(), DebugLineTone::Normal, true});
 
-    if (readout.last_move_blocked) {
-        lines.push_back({
-            formatLine("MODE %s  KEY %s  MOVE BLOCKED (#%zu)",
-                       readout.first_person ? "FPS" : "ORBIT",
-                       key_label, readout.blocked_move_count),
-            DebugLineTone::Warning,
-            false,
-        });
+    if (readout.input.last_move_blocked) {
+        std::snprintf(buf.data(), buf.size(), "MODE %s  KEY %s  MOVE BLOCKED (#%zu)",
+                      readout.camera.first_person ? "FPS" : "ORBIT",
+                      key_label, readout.input.blocked_move_count);
+        lines.push_back({buf.data(), DebugLineTone::Warning, false});
     } else {
-        lines.push_back({
-            formatLine("MODE %s  KEY %s  MOVE CLEAR",
-                       readout.first_person ? "FPS" : "ORBIT",
-                       key_label),
-            DebugLineTone::Normal,
-            false,
-        });
+        std::snprintf(buf.data(), buf.size(), "MODE %s  KEY %s  MOVE CLEAR",
+                      readout.camera.first_person ? "FPS" : "ORBIT", key_label);
+        lines.push_back({buf.data(), DebugLineTone::Normal, false});
     }
 
-    lines.push_back({
-        formatLine("EYE  %.2f, %.2f, %.2f  GND %.2f",
-                   readout.eye.x, readout.eye.y, readout.eye.z, readout.ground_y),
-        DebugLineTone::Normal,
-        false,
-    });
+    std::snprintf(buf.data(), buf.size(), "EYE  %.2f, %.2f, %.2f  GND %.2f",
+                  readout.camera.eye.x, readout.camera.eye.y, readout.camera.eye.z,
+                  readout.physics.ground_y);
+    lines.push_back({buf.data(), DebugLineTone::Normal, false});
 
-    lines.push_back({
-        formatLine("TRVL %.2f, %.2f, %.2f",
-                   readout.displacement.x, readout.displacement.y, readout.displacement.z),
-        DebugLineTone::Normal,
-        false,
-    });
+    std::snprintf(buf.data(), buf.size(), "TRVL %.2f, %.2f, %.2f",
+                  readout.camera.displacement.x, readout.camera.displacement.y,
+                  readout.camera.displacement.z);
+    lines.push_back({buf.data(), DebugLineTone::Normal, false});
 
-    lines.push_back({
-        formatLine("YAW %.1f  PITCH %.1f  LOOK %.2f,%.2f,%.2f",
-                   wrapYawDegrees(readout.yaw), readout.pitch,
-                   readout.look.x, readout.look.y, readout.look.z),
-        DebugLineTone::Normal,
-        false,
-    });
+    std::snprintf(buf.data(), buf.size(), "YAW %.1f  PITCH %.1f  LOOK %.2f,%.2f,%.2f",
+                  wrapYawDegrees(readout.camera.yaw), readout.camera.pitch,
+                  readout.camera.look.x, readout.camera.look.y, readout.camera.look.z);
+    lines.push_back({buf.data(), DebugLineTone::Normal, false});
 
-    lines.push_back({
-        formatLine("GROUND %s  VY %.2f U/S",
-                   !readout.first_person ? "-" : (readout.grounded ? "YES" : "NO"),
-                   readout.vertical_speed),
-        DebugLineTone::Normal,
-        false,
-    });
+    std::snprintf(buf.data(), buf.size(), "GROUND %s  VY %.2f U/S",
+                  groundStateLabel(readout.camera.first_person, readout.physics.grounded, true),
+                  readout.physics.vertical_speed);
+    lines.push_back({buf.data(), DebugLineTone::Normal, false});
 
-    if (readout.jump.state == JumpReadout::State::None) {
-        lines.push_back({
-            formatLine("JUMP #%zu -", readout.jump.count),
-            DebugLineTone::Normal,
-            false,
-        });
-    } else if (readout.jump.state == JumpReadout::State::Airborne) {
-        lines.push_back({
-            formatLine("JUMP #%zu AIR  S %.2f P %.2f L -",
-                       readout.jump.count, readout.jump.takeoff, readout.jump.peak),
-            DebugLineTone::Normal,
-            false,
-        });
-    } else {
-        lines.push_back({
-            formatLine("JUMP #%zu LAND S %.2f P %.2f L %.2f",
-                       readout.jump.count, readout.jump.takeoff, readout.jump.peak,
-                       readout.jump.landing),
-            DebugLineTone::Normal,
-            false,
-        });
-    }
+    lines.push_back({formatJumpOverlayLine(readout.physics.jump), DebugLineTone::Normal, false});
 
-    lines.push_back({
-        formatLine("TERRAIN %zu/%zu TRI  CLOUDS %zu TRI",
-                   readout.terrain_triangles, readout.terrain_ebo_capacity,
-                   readout.cloud_triangles),
-        DebugLineTone::Normal,
-        true,
-    });
+    std::snprintf(buf.data(), buf.size(), "TERRAIN %zu/%zu TRI  CLOUDS %zu TRI",
+                  readout.scene.terrain_triangles, readout.scene.terrain_ebo_capacity,
+                  readout.scene.cloud_triangles);
+    lines.push_back({buf.data(), DebugLineTone::Normal, true});
 
-    lines.push_back({
-        formatLine("SKY %s %.0f%%  T %.2f  SAT %zu TRI",
-                   readout.sun_active ? "SUN" : "MOON",
-                   readout.sky_progress * 100.0f,
-                   readout.sky_time,
-                   readout.satellite_triangles),
-        DebugLineTone::Normal,
-        false,
-    });
+    std::snprintf(buf.data(), buf.size(), "SKY %s %.0f%%  T %.2f  SAT %zu TRI",
+                  readout.scene.sun_active ? "SUN" : "MOON",
+                  readout.scene.sky_progress * 100.0f,
+                  readout.scene.sky_time,
+                  readout.scene.satellite_triangles);
+    lines.push_back({buf.data(), DebugLineTone::Normal, false});
 
     return lines;
 }
@@ -310,50 +454,39 @@ std::string formatDebugTelemetryLine(const DebugReadout& readout)
 {
     const std::vector<std::string> warnings = evaluateDebugWarnings(readout);
     const std::string status = warnings.empty() ? "OK" : ("WARN:" + joinTokens(warnings, ","));
-    const char* key_label = (readout.last_key && readout.last_key[0] != '\0')
-                                ? readout.last_key
-                                : "-";
+    const std::string jump_str = formatJumpTelemetry(readout.physics.jump);
+    std::array<char, 512> buf{};
 
-    std::string jump_str;
-    if (readout.jump.state == JumpReadout::State::None) {
-        jump_str = formatLine("#%zu:none", readout.jump.count);
-    } else if (readout.jump.state == JumpReadout::State::Airborne) {
-        jump_str = formatLine("#%zu:air(%.2f,%.2f,-)",
-                              readout.jump.count, readout.jump.takeoff, readout.jump.peak);
-    } else {
-        jump_str = formatLine("#%zu:land(%.2f,%.2f,%.2f)",
-                              readout.jump.count, readout.jump.takeoff, readout.jump.peak,
-                              readout.jump.landing);
-    }
-
-    return formatLine(
+    std::snprintf(
+        buf.data(), buf.size(),
         "[DEBUG] frame=%zu fb=%dx%d fps=%.1f ms=%.1f max_ms=%.1f mode=%s "
         "eye=%.2f,%.2f,%.2f gnd=%.2f trvl=%.2f,%.2f,%.2f "
         "yaw=%.1f pitch=%.1f look=%.2f,%.2f,%.2f ground=%s vy=%.2f "
         "jump=%s key=%s blocked=%zu terrain=%zu/%zu clouds=%zu sky=%s:%.0f%% status=%s",
-        readout.frame_count,
-        readout.fb_width,
-        readout.fb_height,
-        readout.fps,
-        readout.avg_frame_ms > 0.0 ? readout.avg_frame_ms : readout.frame_ms,
-        readout.max_frame_ms > 0.0 ? readout.max_frame_ms : readout.frame_ms,
-        readout.first_person ? "FPS" : "ORBIT",
-        readout.eye.x, readout.eye.y, readout.eye.z,
-        readout.ground_y,
-        readout.displacement.x, readout.displacement.y, readout.displacement.z,
-        wrapYawDegrees(readout.yaw), readout.pitch,
-        readout.look.x, readout.look.y, readout.look.z,
-        !readout.first_person ? "-" : (readout.grounded ? "yes" : "no"),
-        readout.vertical_speed,
+        readout.frame.frame_count,
+        readout.frame.fb_width,
+        readout.frame.fb_height,
+        readout.frame.fps,
+        effectiveAvgMs(readout.frame),
+        effectiveMaxMs(readout.frame),
+        readout.camera.first_person ? "FPS" : "ORBIT",
+        readout.camera.eye.x, readout.camera.eye.y, readout.camera.eye.z,
+        readout.physics.ground_y,
+        readout.camera.displacement.x, readout.camera.displacement.y, readout.camera.displacement.z,
+        wrapYawDegrees(readout.camera.yaw), readout.camera.pitch,
+        readout.camera.look.x, readout.camera.look.y, readout.camera.look.z,
+        groundStateLabel(readout.camera.first_person, readout.physics.grounded, false),
+        readout.physics.vertical_speed,
         jump_str.c_str(),
-        key_label,
-        readout.blocked_move_count,
-        readout.terrain_triangles,
-        readout.terrain_ebo_capacity,
-        readout.cloud_triangles,
-        readout.sun_active ? "sun" : "moon",
-        readout.sky_progress * 100.0f,
+        keyLabelOrDash(readout.input.last_key),
+        readout.input.blocked_move_count,
+        readout.scene.terrain_triangles,
+        readout.scene.terrain_ebo_capacity,
+        readout.scene.cloud_triangles,
+        readout.scene.sun_active ? "sun" : "moon",
+        readout.scene.sky_progress * 100.0f,
         status.c_str());
+    return std::string(buf.data());
 }
 
 unsigned char debugGlyphRow(char ch, int row)
@@ -361,52 +494,35 @@ unsigned char debugGlyphRow(char ch, int row)
     if (row < 0 || row >= 7) {
         return 0;
     }
+    const auto row_idx = static_cast<std::size_t>(row);
     if (ch >= 'a' && ch <= 'z') {
         ch = static_cast<char>(ch - 'a' + 'A');
     }
     if (ch >= 'A' && ch <= 'Z') {
-        return kLetters[ch - 'A'][row];
+        return kLetters[static_cast<std::size_t>(ch - 'A')][row_idx];
     }
     if (ch >= '0' && ch <= '9') {
-        return kDigits[ch - '0'][row];
+        return kDigits[static_cast<std::size_t>(ch - '0')][row_idx];
     }
 
-    static constexpr unsigned char kDot[7]     = { 0,  0,  0,  0,  0, 12, 12};
-    static constexpr unsigned char kComma[7]   = { 0,  0,  0,  0,  4,  4,  8};
-    static constexpr unsigned char kColon[7]   = { 0,  4,  4,  0,  4,  4,  0};
-    static constexpr unsigned char kMinus[7]   = { 0,  0,  0, 14,  0,  0,  0};
-    static constexpr unsigned char kPlus[7]    = { 0,  4,  4, 31,  4,  4,  0};
-    static constexpr unsigned char kSlash[7]   = { 1,  2,  2,  4,  8,  8, 16};
-    static constexpr unsigned char kPercent[7] = {25, 26,  2,  4,  8, 11, 19};
-    static constexpr unsigned char kHash[7]    = {10, 10, 31, 10, 31, 10, 10};
-    static constexpr unsigned char kLParen[7]  = { 2,  4,  8,  8,  8,  4,  2};
-    static constexpr unsigned char kRParen[7]  = { 8,  4,  2,  2,  2,  4,  8};
-    static constexpr unsigned char kLBrack[7]  = {14,  8,  8,  8,  8,  8, 14};
-    static constexpr unsigned char kRBrack[7]  = {14,  2,  2,  2,  2,  2, 14};
-    static constexpr unsigned char kPipe[7]    = { 4,  4,  4,  4,  4,  4,  4};
-    static constexpr unsigned char kUnder[7]   = { 0,  0,  0,  0,  0,  0, 31};
-    static constexpr unsigned char kEqual[7]   = { 0,  0, 31,  0, 31,  0,  0};
-    static constexpr unsigned char kBang[7]    = { 4,  4,  4,  4,  4,  0,  4};
-    static constexpr unsigned char kQuest[7]   = {14, 17,  1,  2,  4,  0,  4};
-
     switch (ch) {
-        case '.': return kDot[row];
-        case ',': return kComma[row];
-        case ':': return kColon[row];
-        case '-': return kMinus[row];
-        case '+': return kPlus[row];
-        case '/': return kSlash[row];
-        case '%': return kPercent[row];
-        case '#': return kHash[row];
-        case '(': return kLParen[row];
-        case ')': return kRParen[row];
-        case '[': return kLBrack[row];
-        case ']': return kRBrack[row];
-        case '|': return kPipe[row];
-        case '_': return kUnder[row];
-        case '=': return kEqual[row];
-        case '!': return kBang[row];
-        case '?': return kQuest[row];
+        case '.': return kDot[row_idx];
+        case ',': return kComma[row_idx];
+        case ':': return kColon[row_idx];
+        case '-': return kMinus[row_idx];
+        case '+': return kPlus[row_idx];
+        case '/': return kSlash[row_idx];
+        case '%': return kPercent[row_idx];
+        case '#': return kHash[row_idx];
+        case '(': return kLParen[row_idx];
+        case ')': return kRParen[row_idx];
+        case '[': return kLBrack[row_idx];
+        case ']': return kRBrack[row_idx];
+        case '|': return kPipe[row_idx];
+        case '_': return kUnder[row_idx];
+        case '=': return kEqual[row_idx];
+        case '!': return kBang[row_idx];
+        case '?': return kQuest[row_idx];
         default:  return 0;
     }
 }
@@ -436,66 +552,42 @@ std::vector<glm::vec3> buildDebugOverlayVertices(
         }
     }
 
-    const float panel_width = 2.0f * padding + letter_step * (columns - 1) + glyph_width;
-    const float panel_height = 2.0f * padding + line_step * (lines.size() - 1) + glyph_height +
-                               section_gap * dividers;
-    const float preferred_scale = static_cast<float>(std::max(1, std::min(width / 520, 3)));
+    const float panel_width =
+        2.0f * padding + letter_step * static_cast<float>(columns - 1) + glyph_width;
+    const float panel_height =
+        2.0f * padding + line_step * static_cast<float>(lines.size() - 1) + glyph_height +
+        section_gap * static_cast<float>(dividers);
+    const auto width_f = static_cast<float>(width);
+    const auto height_f = static_cast<float>(height);
+    const auto preferred_scale = static_cast<float>(std::max(1, std::min(width / 520, 3)));
     const float fit = std::min({
         preferred_scale,
-        static_cast<float>(width) / (panel_width + 2.0f * margin),
-        static_cast<float>(height) / (panel_height + 2.0f * margin),
+        width_f / (panel_width + 2.0f * margin),
+        height_f / (panel_height + 2.0f * margin),
     });
-    const float scale = fit >= 1.0f ? std::floor(fit) : fit;
-
-    auto emitRect = [&](float x, float y, float w, float h, DebugLineTone tone_enum) {
-        const float tone = static_cast<float>(static_cast<int>(tone_enum));
-        const float left = 2.0f * x * scale / width - 1.0f;
-        const float right = 2.0f * (x + w) * scale / width - 1.0f;
-        const float top = 1.0f - 2.0f * y * scale / height;
-        const float bottom = 1.0f - 2.0f * (y + h) * scale / height;
-        vertices.insert(vertices.end(), {
-            {left, top, tone}, {left, bottom, tone}, {right, bottom, tone},
-            {left, top, tone}, {right, bottom, tone}, {right, top, tone},
-        });
+    const OverlayCanvas canvas{
+        1.0f / width_f,
+        1.0f / height_f,
+        fit >= 1.0f ? std::floor(fit) : fit,
     };
 
-    // Panel background and crisp 1px border.
-    emitRect(margin, margin, panel_width, panel_height, DebugLineTone::Background);
-    emitRect(margin, margin, panel_width, 1.0f, DebugLineTone::Muted);
-    emitRect(margin, margin + panel_height - 1.0f, panel_width, 1.0f, DebugLineTone::Muted);
-    emitRect(margin, margin, 1.0f, panel_height, DebugLineTone::Muted);
-    emitRect(margin + panel_width - 1.0f, margin, 1.0f, panel_height, DebugLineTone::Muted);
+    appendRect(vertices, canvas, margin, margin, panel_width, panel_height,
+               DebugLineTone::Background);
+    appendRect(vertices, canvas, margin, margin, panel_width, 1.0f, DebugLineTone::Muted);
+    appendRect(vertices, canvas, margin, margin + panel_height - 1.0f, panel_width, 1.0f,
+               DebugLineTone::Muted);
+    appendRect(vertices, canvas, margin, margin, 1.0f, panel_height, DebugLineTone::Muted);
+    appendRect(vertices, canvas, margin + panel_width - 1.0f, margin, 1.0f, panel_height,
+               DebugLineTone::Muted);
 
     float y = margin + padding;
     for (const auto& line : lines) {
         if (line.divider_before) {
-            emitRect(margin + padding, y - 3.0f, panel_width - 2.0f * padding, 1.0f,
-                     DebugLineTone::Muted);
+            appendRect(vertices, canvas, margin + padding, y - 3.0f,
+                       panel_width - 2.0f * padding, 1.0f, DebugLineTone::Muted);
             y += section_gap;
         }
-        float x = margin + padding;
-        for (char ch : line.text) {
-            for (int row = 0; row < 7; ++row) {
-                const unsigned char bits = debugGlyphRow(ch, row);
-                if (bits == 0) {
-                    continue;
-                }
-                int col = 0;
-                while (col < 5) {
-                    if ((bits & (1 << (4 - col))) == 0) {
-                        ++col;
-                        continue;
-                    }
-                    const int run_start = col;
-                    while (col < 5 && (bits & (1 << (4 - col))) != 0) {
-                        ++col;
-                    }
-                    emitRect(x + run_start, y + row, static_cast<float>(col - run_start), 1.0f,
-                             line.tone);
-                }
-            }
-            x += letter_step;
-        }
+        appendTextLine(vertices, canvas, margin + padding, y, letter_step, line);
         y += line_step;
     }
 

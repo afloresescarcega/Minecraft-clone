@@ -8,6 +8,13 @@
 
 #include <glm/glm.hpp>
 
+struct DebugCliOptions {
+    bool debug_overlay = false;
+    bool debug_log = false;
+    bool show_help = false;
+    std::string screenshot_dir = ".";
+};
+
 struct JumpReadout {
     enum class State { None, Airborne, Landed };
 
@@ -49,7 +56,7 @@ private:
     std::deque<double> recent_ms_;
 };
 
-struct DebugReadout {
+struct FrameMetrics {
     int fb_width = 0;
     int fb_height = 0;
     std::size_t frame_count = 0;
@@ -57,19 +64,31 @@ struct DebugReadout {
     double avg_frame_ms = 0.0;
     double max_frame_ms = 0.0;
     double fps = 0.0;
+};
+
+struct CameraMetrics {
     glm::vec3 eye{0.0f};
     glm::dvec3 displacement{0.0};
     glm::vec3 look{0.0f, 0.0f, -1.0f};
     float yaw = 0.0f;
     float pitch = 0.0f;
     bool first_person = true;
+};
+
+struct PhysicsMetrics {
     bool grounded = false;
     float ground_y = 0.0f;
     float vertical_speed = 0.0f;
     JumpReadout jump;
+};
+
+struct InputMetrics {
     const char* last_key = "-";
     bool last_move_blocked = false;
     std::size_t blocked_move_count = 0;
+};
+
+struct SceneMetrics {
     bool draw_floor = true;
     std::size_t terrain_triangles = 0;
     std::size_t terrain_ebo_capacity = 0;
@@ -80,6 +99,14 @@ struct DebugReadout {
     float sky_time = 0.0f;
     std::size_t gl_error_count = 0;
     unsigned int last_gl_error = 0;
+};
+
+struct DebugReadout {
+    FrameMetrics frame;
+    CameraMetrics camera;
+    PhysicsMetrics physics;
+    InputMetrics input;
+    SceneMetrics scene;
 };
 
 enum class DebugLineTone {
@@ -96,6 +123,9 @@ struct DebugOverlayLine {
     bool divider_before = false;
 };
 
+DebugCliOptions parseDebugCliOptions(int argc, const char* const* argv);
+bool shouldLogDebugTelemetry(bool enabled, std::size_t frame_count, bool overlay_toggled);
+std::string buildScreenshotPath(const std::string& dir, std::size_t index);
 std::vector<std::string> evaluateDebugWarnings(const DebugReadout& readout);
 std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readout);
 std::string formatDebugTelemetryLine(const DebugReadout& readout);

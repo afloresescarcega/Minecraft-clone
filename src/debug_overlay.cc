@@ -6,7 +6,7 @@
 
 namespace {
 
-const char* vertex_shader = R"(
+constexpr const char* kVertexShader = R"(
 #version 330 core
 in vec3 overlay_vertex;
 out float tone;
@@ -16,7 +16,7 @@ void main() {
 }
 )";
 
-const char* fragment_shader = R"(
+constexpr const char* kFragmentShader = R"(
 #version 330 core
 in float tone;
 out vec4 fragment_color;
@@ -35,23 +35,20 @@ void main() {
 }
 )";
 
-RenderDataInput overlayInput()
-{
-    RenderDataInput input;
-    input.assign(0, "overlay_vertex", nullptr, 0, 3, GL_FLOAT);
-    return input;
-}
-
 } // namespace
 
 DebugOverlay::DebugOverlay()
-    : pass_(-1, overlayInput(), {vertex_shader, nullptr, fragment_shader}, {}, {"fragment_color"})
 {
+    RenderDataInput input;
+    input.assign(0, "overlay_vertex", nullptr, 0, 3, GL_FLOAT);
+    pass_ = std::make_unique<RenderPass>(
+        -1, input, std::vector<const char*>{kVertexShader, nullptr, kFragmentShader},
+        std::vector<ShaderUniformPtr>{}, std::vector<const char*>{"fragment_color"});
 }
 
 void DebugOverlay::draw(int width, int height, const DebugReadout& readout)
 {
-    if (width <= 0 || height <= 0) {
+    if (width <= 0 || height <= 0 || !pass_) {
         return;
     }
 
@@ -70,8 +67,8 @@ void DebugOverlay::draw(int width, int height, const DebugReadout& readout)
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    pass_.updateVBO(0, vertices.data(), vertices.size());
-    pass_.setup();
+    pass_->updateVBO(0, vertices.data(), vertices.size());
+    pass_->setup();
     glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
 
     if (depth_enabled) {

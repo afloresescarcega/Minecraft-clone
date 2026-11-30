@@ -27,7 +27,6 @@ struct RenderInputMeta;
 class RenderDataInput {
 public:
 	RenderDataInput();
-	RenderDataInput(const RenderDataInput&);
 	~RenderDataInput();
 
 	/*

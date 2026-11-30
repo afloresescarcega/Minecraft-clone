@@ -61,8 +61,6 @@ RenderDataInput::RenderDataInput()
 {
 }
 
-RenderDataInput::RenderDataInput(const RenderDataInput&) = default;
-
 RenderDataInput::~RenderDataInput()
 {
 }

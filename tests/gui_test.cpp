@@ -662,26 +662,47 @@ TEST_F(GUITest, JKeyRequestsScreenshotOnRelease) {
 TEST_F(GUITest, CollisionUpdatesBlockedMoveTelemetry) {
     GUI gui(window, pn);
     gui.fps_mode_ = true;
-    gui.eye_ = glm::vec3(50.0f, 10.0f, 50.0f);
     gui.look_ = glm::vec3(0.0f, 0.0f, -1.0f);
     gui.tangent_ = glm::vec3(1.0f, 0.0f, 0.0f);
 
-    // Search for a nearby coordinate with solid noise to trigger a blocked move,
-    // then move high above terrain (y = 65) to verify clearing.
-    bool saw_blocked = false;
-    for (int step = 0; step < 30 && !saw_blocked; ++step) {
-        gui.eye_ = glm::vec3(50.0f, 10.0f + step * 1.5f, 50.0f);
-        gui.displacement_ = glm::dvec3(step * 10.0, 0.0, 0.0);
-        gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
-        if (gui.last_move_blocked) {
-            saw_blocked = true;
+    // Trigger blocked moves for all four WASD directions, then verify clearing above terrain.
+    const int move_keys[] = {GLFW_KEY_W, GLFW_KEY_S, GLFW_KEY_A, GLFW_KEY_D};
+    for (int key : move_keys) {
+        bool saw_blocked = false;
+        for (int step = 0; step < 40 && !saw_blocked; ++step) {
+            gui.eye_ = glm::vec3(50.0f, 10.0f + step * 1.0f, 50.0f);
+            gui.displacement_ = glm::dvec3(step * 10.0, 0.0, step * 5.0);
+            gui.last_move_blocked = false;
+            gui.keyCallback(key, 0, GLFW_PRESS, 0);
+            if (gui.last_move_blocked) {
+                saw_blocked = true;
+            }
         }
+        EXPECT_TRUE(saw_blocked) << "Expected collision block for key " << key;
     }
-    EXPECT_TRUE(saw_blocked);
-    EXPECT_GT(gui.blocked_move_count, 0u);
-    EXPECT_STREQ(gui.last_key_name, "W");
+    EXPECT_GE(gui.blocked_move_count, 4u);
 
     gui.eye_ = glm::vec3(50.0f, 65.0f, 50.0f);
     gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
     EXPECT_FALSE(gui.last_move_blocked);
+}
+
+TEST_F(GUITest, RecordsLastKeyNameForAllMappedAndUnknownKeys) {
+    GUI gui(window, pn);
+    const std::pair<int, const char*> cases[] = {
+        {GLFW_KEY_UP, "UP"},
+        {GLFW_KEY_DOWN, "DOWN"},
+        {GLFW_KEY_LEFT, "LEFT"},
+        {GLFW_KEY_RIGHT, "RIGHT"},
+        {GLFW_KEY_LEFT_BRACKET, "["},
+        {GLFW_KEY_RIGHT_BRACKET, "]"},
+        {GLFW_KEY_SPACE, "SPACE"},
+        {GLFW_KEY_C, "C"},
+        {GLFW_KEY_T, "T"},
+        {999, "OTHER"},
+    };
+    for (const auto& entry : cases) {
+        gui.keyCallback(entry.first, 0, GLFW_PRESS, 0);
+        EXPECT_STREQ(gui.last_key_name, entry.second);
+    }
 }

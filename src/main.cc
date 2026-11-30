@@ -8,7 +8,6 @@
 
 #include <algorithm>// clamp
 #include <csignal>
-#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -70,18 +69,20 @@ const char* bone_fragment_shader =
 namespace {
 
 #ifndef _WIN32
-volatile std::sig_atomic_t g_screenshot_signal = 0;
-volatile std::sig_atomic_t g_toggle_overlay_signal = 0;
-
-void handleScreenshotSignal(int)
+volatile std::sig_atomic_t& screenshotSignalFlag()
 {
-	g_screenshot_signal = 1;
+	static volatile std::sig_atomic_t flag = 0;
+	return flag;
 }
 
-void handleToggleOverlaySignal(int)
+volatile std::sig_atomic_t& toggleOverlaySignalFlag()
 {
-	g_toggle_overlay_signal = 1;
+	static volatile std::sig_atomic_t flag = 0;
+	return flag;
 }
+
+void handleScreenshotSignal(int) { screenshotSignalFlag() = 1; }
+void handleToggleOverlaySignal(int) { toggleOverlaySignalFlag() = 1; }
 #endif
 
 bool saveFramebufferScreenshot(const std::string& path, int width, int height)
@@ -129,24 +130,16 @@ GLFWwindow* init_glefw()
 
 int main(int argc, char* argv[])
 {
-	bool start_debug_overlay = false;
-	bool debug_log_enabled = false;
-	std::string screenshot_dir = ".";
-	for (int i = 1; i < argc; ++i) {
-		if (std::strcmp(argv[i], "--debug-overlay") == 0) {
-			start_debug_overlay = true;
-		} else if (std::strcmp(argv[i], "--debug-log") == 0) {
-			debug_log_enabled = true;
-		} else if (std::strcmp(argv[i], "--screenshot-dir") == 0 && i + 1 < argc) {
-			screenshot_dir = argv[++i];
-		} else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
-			std::cout << "Usage: " << argv[0]
-			          << " [--debug-overlay] [--debug-log] [--screenshot-dir DIR]\n";
-			return EXIT_SUCCESS;
-		}
+	const DebugCliOptions cli_options = parseDebugCliOptions(argc, argv);
+	if (cli_options.show_help) {
+		std::cout << "Usage: " << argv[0]
+		          << " [--debug-overlay] [--debug-log] [--screenshot-dir DIR]\n";
+		return EXIT_SUCCESS;
 	}
 
 #ifndef _WIN32
+	screenshotSignalFlag() = 0;
+	toggleOverlaySignalFlag() = 0;
 	std::signal(SIGUSR1, handleScreenshotSignal);
 	std::signal(SIGUSR2, handleToggleOverlaySignal);
 #endif
@@ -155,7 +148,7 @@ int main(int argc, char* argv[])
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
 	GUI gui(window, pn);
-	gui.debug_overlay_visible = start_debug_overlay;
+	gui.debug_overlay_visible = cli_options.debug_overlay;
 	GLuint floor_vao;
 	glGenVertexArrays(1, (GLuint*)&floor_vao);
 
@@ -271,8 +264,8 @@ int main(int argc, char* argv[])
 
 	while (!glfwWindowShouldClose(window)) {
 #ifndef _WIN32
-		if (g_toggle_overlay_signal) {
-			g_toggle_overlay_signal = 0;
+		if (toggleOverlaySignalFlag()) {
+			toggleOverlaySignalFlag() = 0;
 			gui.debug_overlay_visible = !gui.debug_overlay_visible;
 		}
 #endif
@@ -332,41 +325,20 @@ int main(int argc, char* argv[])
         const auto now = std::chrono::steady_clock::now();
         const std::chrono::duration<double> frame_duration = now - last_frame;
         last_frame = now;
-        const float dt = static_cast<float>(frame_duration.count());
+        const auto dt = static_cast<float>(frame_duration.count());
         frame_timing.recordFrame(frame_duration.count() * 1000.0);
 
-        DebugReadout readout;
-        readout.fb_width = window_width;
-        readout.fb_height = window_height;
-        readout.frame_count = frame_timing.frameCount();
-        readout.frame_ms = frame_timing.lastFrameMs();
-        readout.avg_frame_ms = frame_timing.avgFrameMs();
-        readout.max_frame_ms = frame_timing.maxFrameMs();
-        readout.fps = frame_timing.fps();
-        readout.eye = gui.getCamera();
-        readout.displacement = gui.getDisplacement();
-        readout.look = gui.look_;
-        readout.yaw = gui.yaw;
-        readout.pitch = gui.pitch;
-        readout.first_person = gui.fps_mode_;
-        readout.grounded = !gui.feet_above_ground &&
-                           jump_tracker.readout().state != JumpReadout::State::Airborne;
-        readout.ground_y = ground_y;
-        readout.vertical_speed = vertical_speed;
-        readout.jump = jump_tracker.readout();
-        readout.last_key = gui.last_key_name;
-        readout.last_move_blocked = gui.last_move_blocked;
-        readout.blocked_move_count = gui.blocked_move_count;
-        readout.draw_floor = draw_floor;
-        readout.terrain_triangles = draw_floor ? floor_faces.size() : 0;
-        readout.terrain_ebo_capacity = floor_ebo_capacity;
-        readout.cloud_triangles = cloud_faces.size();
-        readout.satellite_triangles = satelite_faces.size();
-        readout.sun_active = sun_active;
-        readout.sky_progress = time_diff;
-        readout.sky_time = time;
-        readout.gl_error_count = gl_error_count;
-        readout.last_gl_error = static_cast<unsigned int>(last_gl_error);
+        const DebugReadout readout{
+            {window_width, window_height, frame_timing.frameCount(), frame_timing.lastFrameMs(),
+             frame_timing.avgFrameMs(), frame_timing.maxFrameMs(), frame_timing.fps()},
+            {gui.getCamera(), gui.getDisplacement(), gui.look_, gui.yaw, gui.pitch, gui.fps_mode_},
+            {!gui.feet_above_ground && jump_tracker.readout().state != JumpReadout::State::Airborne,
+             ground_y, vertical_speed, jump_tracker.readout()},
+            {gui.last_key_name, gui.last_move_blocked, gui.blocked_move_count},
+            {draw_floor, draw_floor ? floor_faces.size() : 0, floor_ebo_capacity,
+             cloud_faces.size(), satelite_faces.size(), sun_active, time_diff, time,
+             gl_error_count, static_cast<unsigned int>(last_gl_error)},
+        };
         last_readout = readout;
 
         if (gui.debug_overlay_visible && window_width > 0 && window_height > 0) {
@@ -383,29 +355,26 @@ int main(int argc, char* argv[])
         bool capture_now = gui.screenshot_requested;
         gui.screenshot_requested = false;
 #ifndef _WIN32
-        if (g_screenshot_signal) {
-            g_screenshot_signal = 0;
+        if (screenshotSignalFlag()) {
+            screenshotSignalFlag() = 0;
             capture_now = true;
         }
 #endif
         if (capture_now && window_width > 0 && window_height > 0) {
-            ++screenshot_index;
-            const std::string path = screenshot_dir + "/frame_" +
-                                     std::to_string(screenshot_index) + ".jpg";
+            const std::string path = buildScreenshotPath(cli_options.screenshot_dir, ++screenshot_index);
             if (saveFramebufferScreenshot(path, window_width, window_height)) {
                 std::cout << "SCREENSHOT " << path << std::endl;
             } else {
                 std::cerr << "SCREENSHOT_FAILED " << path << std::endl;
             }
-            if (debug_log_enabled) {
+            if (cli_options.debug_log) {
                 std::cout << formatDebugTelemetryLine(readout) << std::endl;
             }
         }
 
         const bool overlay_toggled = (gui.debug_overlay_visible != previous_overlay_visible);
         previous_overlay_visible = gui.debug_overlay_visible;
-        if (debug_log_enabled &&
-            (readout.frame_count == 1 || readout.frame_count % 60 == 0 || overlay_toggled)) {
+        if (shouldLogDebugTelemetry(cli_options.debug_log, readout.frame.frame_count, overlay_toggled)) {
             std::cout << formatDebugTelemetryLine(readout) << std::endl;
         }
 
@@ -497,7 +466,7 @@ int main(int argc, char* argv[])
 		glfwSwapBuffers(window);
         
 	}
-	if (debug_log_enabled && last_readout.frame_count > 0) {
+	if (cli_options.debug_log && last_readout.frame.frame_count > 0) {
 		std::cout << formatDebugTelemetryLine(last_readout) << std::endl;
 	}
 	glfwDestroyWindow(window);

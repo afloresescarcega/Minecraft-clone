@@ -109,6 +109,37 @@ target_link_libraries(debug_overlay_test PRIVATE
 
 gtest_discover_tests(debug_overlay_test)
 
+# DebugOverlay GL renderer tests with stubbed OpenGL/RenderPass
+add_executable(debug_overlay_gl_test
+  debug_overlay_gl_test.cpp
+  ${CMAKE_SOURCE_DIR}/src/debug_overlay.cc
+  ${CMAKE_SOURCE_DIR}/src/debug_overlay_data.cc
+)
+
+target_include_directories(debug_overlay_gl_test BEFORE PRIVATE
+  ${CMAKE_SOURCE_DIR}/tests/stubs
+)
+
+target_include_directories(debug_overlay_gl_test PRIVATE
+  ${CMAKE_SOURCE_DIR}/src
+  ${CMAKE_SOURCE_DIR}/lib/utgraphicsutil
+  ${CMAKE_SOURCE_DIR}/lib
+)
+
+target_include_directories(debug_overlay_gl_test SYSTEM PRIVATE
+  ${GLM_INCLUDE_DIRS}
+)
+
+target_compile_definitions(debug_overlay_gl_test PRIVATE
+  GLM_ENABLE_EXPERIMENTAL
+)
+
+target_link_libraries(debug_overlay_gl_test PRIVATE
+  GTest::gtest_main
+)
+
+gtest_discover_tests(debug_overlay_gl_test)
+
 # Code coverage configuration (for gcov/lcov)
 # Support both "Coverage" and "Debug-Coverage" build types
 if(CMAKE_BUILD_TYPE MATCHES "Coverage")
@@ -121,5 +152,7 @@ if(CMAKE_BUILD_TYPE MATCHES "Coverage")
     target_link_options(gui_test PRIVATE --coverage)
     target_compile_options(debug_overlay_test PRIVATE --coverage -fprofile-arcs -ftest-coverage)
     target_link_options(debug_overlay_test PRIVATE --coverage)
+    target_compile_options(debug_overlay_gl_test PRIVATE --coverage -fprofile-arcs -ftest-coverage)
+    target_link_options(debug_overlay_gl_test PRIVATE --coverage)
   endif()
 endif()
