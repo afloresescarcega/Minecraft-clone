@@ -217,12 +217,12 @@ TEST_F(DebugOverlayGlTest, RestoresDisabledGlStateAfterDraw)
 
 TEST_F(DebugOverlayGlTest, SavesFramebufferScreenshotAndValidatesDimensions)
 {
-    EXPECT_FALSE(saveFramebufferScreenshot("captures/bad.jpg", 0, 600));
-    EXPECT_FALSE(saveFramebufferScreenshot("captures/bad.jpg", 800, 0));
+    EXPECT_FALSE(saveFramebufferScreenshot("/tmp/bad.jpg", 0, 600)); // NOSONAR - mocked SaveJPEG; no filesystem I/O
+    EXPECT_FALSE(saveFramebufferScreenshot("/tmp/bad.jpg", 800, 0)); // NOSONAR - mocked SaveJPEG; no filesystem I/O
     EXPECT_TRUE(glState().saved_path.empty());
 
     glState().save_jpeg_result = true;
-    EXPECT_TRUE(saveFramebufferScreenshot("captures/good.jpg", 4, 3));
+    EXPECT_TRUE(saveFramebufferScreenshot("/tmp/good.jpg", 4, 3)); // NOSONAR - mocked SaveJPEG; no filesystem I/O
     EXPECT_EQ(glState().read_buffer, GL_BACK);
     EXPECT_EQ(glState().pixel_store_pname, GL_PACK_ALIGNMENT);
     EXPECT_EQ(glState().pixel_store_param, 1);
@@ -230,9 +230,9 @@ TEST_F(DebugOverlayGlTest, SavesFramebufferScreenshotAndValidatesDimensions)
     EXPECT_EQ(glState().read_height, 3);
     EXPECT_EQ(glState().read_format, GL_RGB);
     EXPECT_EQ(glState().read_type, GL_UNSIGNED_BYTE);
-    EXPECT_EQ(glState().saved_path, "captures/good.jpg");
+    EXPECT_EQ(glState().saved_path, "/tmp/good.jpg"); // NOSONAR - mocked SaveJPEG; no filesystem I/O
 
     glState().save_jpeg_result = false;
-    EXPECT_FALSE(saveFramebufferScreenshot("captures/fail.jpg", 2, 2));
-    EXPECT_EQ(glState().saved_path, "captures/fail.jpg");
+    EXPECT_FALSE(saveFramebufferScreenshot("/tmp/fail.jpg", 2, 2)); // NOSONAR - mocked SaveJPEG; no filesystem I/O
+    EXPECT_EQ(glState().saved_path, "/tmp/fail.jpg"); // NOSONAR - mocked SaveJPEG; no filesystem I/O
 }

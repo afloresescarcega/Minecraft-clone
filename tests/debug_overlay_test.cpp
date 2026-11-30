@@ -51,13 +51,15 @@ TEST(DebugCliOptionsTest, ParsesAllFlagsAndHandlesEdgeCases)
     EXPECT_EQ(defaults.screenshot_dir, ".");
 
     const char* full_argv[] = {
-        "minecraft", "--debug-overlay", "--debug-log", "--screenshot-dir", "captures/shots", "--unknown"
+        "minecraft", "--debug-overlay", "--debug-log", "--screenshot-dir",
+        "/tmp/shots", // NOSONAR - string-only test fixture; no filesystem I/O
+        "--unknown"
     };
     const auto parsed = parseDebugCliOptions(6, full_argv);
     EXPECT_TRUE(parsed.debug_overlay);
     EXPECT_TRUE(parsed.debug_log);
     EXPECT_FALSE(parsed.show_help);
-    EXPECT_EQ(parsed.screenshot_dir, "captures/shots");
+    EXPECT_EQ(parsed.screenshot_dir, "/tmp/shots"); // NOSONAR - string-only test fixture; no filesystem I/O
 
     const char* help_long[] = {"minecraft", "--help"};
     EXPECT_TRUE(parseDebugCliOptions(2, help_long).show_help);
@@ -77,7 +79,7 @@ TEST(DebugHelpersTest, TelemetryCadenceAndScreenshotPath)
     EXPECT_TRUE(shouldLogDebugTelemetry(true, 17, true));
     EXPECT_FALSE(shouldLogDebugTelemetry(true, 17, false));
 
-    EXPECT_EQ(buildScreenshotPath("evidence/shots", 3), "evidence/shots/frame_3.jpg");
+    EXPECT_EQ(buildScreenshotPath("/tmp/ev", 3), "/tmp/ev/frame_3.jpg"); // NOSONAR - string-only test fixture; no filesystem I/O
 
     const std::string long_dir(600, 'a');
     EXPECT_EQ(buildScreenshotPath(long_dir, 42), long_dir + "/frame_42.jpg");
