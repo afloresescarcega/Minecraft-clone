@@ -75,7 +75,7 @@ jobs:
         python3 -c 'from pathlib import Path; from scripts.benchmark_game import read_run; read_run(Path("build_coverage/movement.csv"))'
 
         # Merge source coverage from the tests and rendered game before Sonar.
-        python3 -m unittest discover -s tests -p 'test_gcov_to_sonar.py'
+        python3 -m unittest discover -s tests -p 'test_*.py'
         python3 scripts/gcov_to_sonar.py build_coverage --output build_coverage/sonar-coverage.xml
         cd build_coverage
 

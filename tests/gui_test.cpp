@@ -959,14 +959,14 @@ TEST_F(GUITest, CloudBatchCullingKeepsAllVisibleCubesAcrossTurnsAndWorldShifts) 
     std::vector<glm::uvec3> faces;
     create_clouds(vertices, faces, glm::vec3(0), pn);
     const auto batches = batch_cloud_faces(vertices, faces);
-    std::vector<CloudBatch> visible;
+    std::vector<MeshBatch> visible;
     const auto projection = glm::perspective(glm::radians(45.0f), 4.0f/3.0f, .1f, 1000.0f);
     const glm::vec3 eye(50,65,50);
     for (const auto origin : {glm::vec3(0), glm::vec3(-100,0,200)}) {
         for (const auto look : {glm::vec3(0,1,-.2f), glm::vec3(1,1,0), glm::vec3(0,-1,-.2f)}) {
             const auto clip = projection * glm::lookAt(eye, eye + look, glm::vec3(0,0,1)) *
                               glm::translate(glm::mat4(1), -origin);
-            cull_cloud_batches(batches, clip, visible);
+            cull_mesh_batches(batches, clip, visible);
             if (look.y < 0) EXPECT_TRUE(visible.empty());
             else {
                 EXPECT_FALSE(visible.empty());
@@ -974,7 +974,7 @@ TEST_F(GUITest, CloudBatchCullingKeepsAllVisibleCubesAcrossTurnsAndWorldShifts) 
             }
             const auto planes = extract_frustum_planes(clip);
             for (const auto& batch : batches) {
-                const bool drawn = std::any_of(visible.begin(), visible.end(), [&](const CloudBatch& b) {
+                const bool drawn = std::any_of(visible.begin(), visible.end(), [&](const MeshBatch& b) {
                     return b.first_triangle == batch.first_triangle;
                 });
                 if (drawn) continue;
@@ -990,9 +990,64 @@ TEST_F(GUITest, CloudBatchCullingKeepsAllVisibleCubesAcrossTurnsAndWorldShifts) 
 TEST(CloudFrustumTest, EmptyCloudMeshHasNoDrawBatches) {
     std::vector<glm::uvec3> faces;
     const auto batches = batch_cloud_faces({}, faces);
-    std::vector<CloudBatch> visible;
-    cull_cloud_batches(batches, glm::mat4(1), visible);
+    std::vector<MeshBatch> visible;
+    cull_mesh_batches(batches, glm::mat4(1), visible);
     EXPECT_TRUE(visible.empty());
+}
+
+namespace {
+void expect_batch_contains_triangles(const TerrainMeshCache& terrain, const MeshBatch& batch)
+{
+    for (std::size_t i = batch.first_triangle; i < batch.first_triangle + batch.triangle_count; ++i) {
+        for (int corner = 0; corner < 3; ++corner) {
+            const auto vertex = glm::vec3(terrain.vertices()[terrain.faces()[i][corner]]);
+            EXPECT_TRUE(glm::all(glm::greaterThanEqual(vertex, batch.minimum)));
+            EXPECT_TRUE(glm::all(glm::lessThanEqual(vertex, batch.maximum)));
+        }
+    }
+}
+}
+
+TEST_F(GUITest, TerrainBatchesCoverEveryTriangleWithoutChangingTheMesh) {
+    TerrainMeshCache terrain(pn);
+    for (const auto origin : {glm::vec3(0), glm::vec3(-100,0,200)}) {
+        ASSERT_TRUE(terrain.update(origin));
+        std::vector<glm::vec4> original_vertices;
+        std::vector<glm::uvec3> original_faces;
+        create_floor(original_vertices, original_faces, origin, pn);
+        EXPECT_TRUE(terrain.vertices() == original_vertices);
+        EXPECT_TRUE(terrain.faces() == original_faces);
+        std::size_t next_triangle = 0;
+        for (const auto& batch : terrain.batches()) {
+            ASSERT_EQ(batch.first_triangle, next_triangle);
+            ASSERT_GT(batch.triangle_count, 0u);
+            expect_batch_contains_triangles(terrain, batch);
+            next_triangle += batch.triangle_count;
+        }
+        EXPECT_EQ(next_triangle, terrain.faces().size());
+        EXPECT_FALSE(terrain.update(origin));
+    }
+}
+
+TEST_F(GUITest, TerrainCullingRejectsSkyAndKeepsGroundAcrossTurnsAndWorldShifts) {
+    TerrainMeshCache terrain(pn);
+    std::vector<MeshBatch> visible;
+    const auto projection = glm::perspective(glm::radians(45.0f), 4.0f/3.0f, .1f, 1000.0f);
+    const glm::vec3 eye(47.5f,58.1f,47.5f);
+    for (const auto origin : {glm::vec3(0), glm::vec3(-100,0,200)}) {
+        terrain.update(origin);
+        const auto fingerprint = terrain.fingerprint();
+        cull_mesh_batches(terrain.batches(), projection * glm::lookAt(eye, eye + glm::vec3(0,1,-.05f),
+                          glm::vec3(0,1,0)), visible);
+        EXPECT_TRUE(visible.empty());
+        for (const auto look : {glm::vec3(0,-1,-.05f), glm::vec3(1,-.5f,0),
+                               glm::vec3(0,-.5f,1), glm::vec3(-1,-.5f,0), glm::vec3(0,-.5f,-1)}) {
+            cull_mesh_batches(terrain.batches(), projection * glm::lookAt(eye, eye + look, glm::vec3(0,1,0)), visible);
+            EXPECT_FALSE(visible.empty());
+            EXPECT_LT(visible.size(), terrain.batches().size());
+        }
+        EXPECT_EQ(terrain.fingerprint(), fingerprint);
+    }
 }
 
 TEST_F(GUITest, FirstMouseSampleDoesNotRotateCamera) {
@@ -1373,4 +1428,37 @@ TEST_F(GUITest, BenchmarkWritesCompleteMovementRouteAndCapturesDiagnosticFrames)
     EXPECT_EQ(lines, 601);
     csv.close();
     std::remove(path);
+}
+
+TEST_F(GUITest, CullingRouteCapturesEveryPoseAndExercisesCornerAndShiftedSky) {
+    std::array<std::string, 5> arguments = {{
+        "minecraft", "--benchmark", "culling-route-test.csv", "--culling-route", "--profile-render"
+    }};
+    std::array<char*, 5> args{};
+    for (std::size_t i = 0; i < arguments.size(); ++i) args[i] = &arguments[i][0];
+    {
+        PerformanceRun run(static_cast<int>(args.size()), args.data());
+        PerlinNoise game_noise(3000);
+        GUI gui(window, &game_noise);
+        int captures = 0;
+        for (int frame = 0; frame < 660; ++frame) {
+            run.input(gui);
+            gui.update(1.0 / 60.0);
+            if (run.capture()) ++captures;
+            if (frame == 480) {
+                EXPECT_TRUE(gui.getEyePos() + gui.getWorldOrigin() == glm::vec3(32.5f,17.5f,72.5f));
+                EXPECT_FALSE(terrain_cell_solid({30,15,70}, &game_noise));
+                EXPECT_TRUE(terrain_cell_solid({35,15,70}, &game_noise));
+                EXPECT_TRUE(terrain_cell_solid({30,15,75}, &game_noise));
+            }
+            if (frame == 659) {
+                EXPECT_GT(gui.look_.y, .99f);
+                EXPECT_TRUE(gui.getWorldOrigin() == glm::vec3(-100,0,200));
+            }
+            run.record(0, 0, 0, 0, {});
+        }
+        EXPECT_TRUE(run.complete());
+        EXPECT_EQ(captures, 10);
+    }
+    std::remove(arguments[2].c_str());
 }

@@ -114,6 +114,20 @@ bool TerrainMeshCache::update(const glm::vec3& origin)
     const auto cell_origin = kTileLen * glm::floor(origin / kTileLen);
     if (valid_ && cell_origin == origin_) return false;
     create_floor(vertices_, faces_, cell_origin, noise_);
+    batches_.clear();
+    // Each generated cube owns eight consecutive vertices; keep its face range
+    // intact so the flattened GPU mesh and the terrain fingerprint stay stable.
+    std::size_t previous_cell = vertices_.size();
+    for (std::size_t triangle = 0; triangle < faces_.size(); ++triangle) {
+        const auto cell = (faces_[triangle].x / 8) * 8;
+        if (cell == previous_cell) {
+            ++batches_.back().triangle_count;
+            continue;
+        }
+        const auto minimum = glm::vec3(vertices_[cell]);
+        batches_.emplace_back(minimum, minimum + glm::vec3(kTileLen), triangle, 1);
+        previous_cell = cell;
+    }
     fingerprint_ = terrain_mesh_fingerprint(vertices_, faces_);
     origin_ = cell_origin;
     valid_ = true;
@@ -261,7 +275,7 @@ bool intersects_frustum(const FrustumPlanes& planes, const glm::vec3& minimum, c
     });
 }
 
-std::vector<CloudBatch> batch_cloud_faces(const std::vector<glm::vec4>& vertices,
+std::vector<MeshBatch> batch_cloud_faces(const std::vector<glm::vec4>& vertices,
                                         std::vector<glm::uvec3>& faces)
 {
     constexpr float batch_width = 80.0f;
@@ -272,7 +286,7 @@ std::vector<CloudBatch> batch_cloud_faces(const std::vector<glm::vec4>& vertices
                                         static_cast<int>(std::floor(cell.z / batch_width)));
         groups[key].push_back(face);
     }
-    std::vector<CloudBatch> batches;
+    std::vector<MeshBatch> batches;
     faces.clear();
     for (const auto& group : groups) {
         const auto& triangles = group.second;
@@ -283,14 +297,14 @@ std::vector<CloudBatch> batch_cloud_faces(const std::vector<glm::vec4>& vertices
             minimum = glm::min(minimum, cell);
             maximum = glm::max(maximum, cell + glm::vec3(kTileLen));
         }
-        batches.push_back({minimum, maximum, faces.size(), triangles.size()});
+        batches.emplace_back(minimum, maximum, faces.size(), triangles.size());
         faces.insert(faces.end(), triangles.begin(), triangles.end());
     }
     return batches;
 }
 
-void cull_cloud_batches(const std::vector<CloudBatch>& batches, const glm::mat4& clip,
-                       std::vector<CloudBatch>& visible_batches)
+void cull_mesh_batches(const std::vector<MeshBatch>& batches, const glm::mat4& clip,
+                       std::vector<MeshBatch>& visible_batches)
 {
     const auto planes = extract_frustum_planes(clip);
     visible_batches.clear();
