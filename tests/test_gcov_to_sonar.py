@@ -70,10 +70,10 @@ class CoverageMergeTest(unittest.TestCase):
         self.assertEqual(line.get('branchesToCover'), '2')
         self.assertEqual(line.get('coveredBranches'), '1')
 
-    def test_exception_pairs_stay_excluded_when_merging_executables(self):
+    def test_identical_function_layouts_merge_executable_reports(self):
         root = Path.cwd().resolve()
         source = f'-:0:Source:{root}/src/debug_log.cc\n'
-        uncovered = source + '#####:10:write();\nbranch 0 never executed\nbranch 1 never executed\n'
+        uncovered = source + '#####:10:write();\nbranch 0 never executed (fallthrough)\nbranch 1 never executed (throw)\n'
         executed = source + '2:10:write();\nbranch 0 taken 2 (fallthrough)\nbranch 1 taken 0 (throw)\n'
         for reports in [(uncovered, executed), (executed, uncovered)]:
             merged = {}
@@ -104,16 +104,56 @@ class CoverageMergeTest(unittest.TestCase):
         root = Path.cwd().resolve()
         merged = {}
         report = (f'-:0:Source:{root}/src/debug_log.cc\n'
-                  '2:11:if (file_) {\ncall 0 returned 2\n'
+                  'function DebugLog::DebugLog() called 2 returned 100%\n2:11:if (file_) {\ncall 0 returned 2\n'
                   'branch 1 taken 2 (fallthrough)\nbranch 2 taken 0 (throw)\n'
                   'branch 3 taken 1 (fallthrough)\nbranch 4 taken 1\n'
-                  '#####:11:if (file_) {\ncall 0 never executed\n'
+                  '------------------\nfunction DebugLog::DebugLog() called 0 returned 0%\n#####:11:if (file_) {\ncall 0 never executed\n'
                   'branch 1 never executed (fallthrough)\nbranch 2 never executed (throw)\n'
                   'branch 3 never executed (fallthrough)\nbranch 4 never executed\n')
         coverage_tool.merge_report(report, root, merged)
         line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
         self.assertEqual(line.get('branchesToCover'), '2')
         self.assertEqual(line.get('coveredBranches'), '2')
+
+    def test_function_on_same_line_cannot_erase_lambda_condition(self):
+        root = Path.cwd().resolve()
+        merged = {}
+        report = (f'-:0:Source:{root}/src/main.cc\n'
+                  'function outer() called 1 returned 100%\n1:10:auto fn = [] { return ready ? 1 : 0; }; write();\n'
+                  'call 0 returned 1\nbranch 1 taken 1 (fallthrough)\nbranch 2 taken 0 (throw)\n'
+                  '------------------\nfunction outer()::lambda() called 1 returned 100%\n'
+                  '1:10:auto fn = [] { return ready ? 1 : 0; }; write();\n'
+                  'branch 0 taken 1 (fallthrough)\nbranch 1 taken 0\n')
+        coverage_tool.merge_report(report, root, merged)
+        line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
+        self.assertEqual(line.get('branchesToCover'), '2')
+        self.assertEqual(line.get('coveredBranches'), '1')
+
+    def test_different_functions_keep_independent_conditions_on_same_line(self):
+        root = Path.cwd().resolve()
+        merged = {}
+        report = (f'-:0:Source:{root}/src/main.cc\n'
+                  'function first() called 1 returned 100%\n1:10:two_lambdas();\n'
+                  'branch 0 taken 1 (fallthrough)\nbranch 1 taken 0\n'
+                  'function second() called 1 returned 100%\n1:10:two_lambdas();\n'
+                  'branch 0 taken 0 (fallthrough)\nbranch 1 taken 1\n')
+        coverage_tool.merge_report(report, root, merged)
+        line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
+        self.assertEqual(line.get('branchesToCover'), '4')
+        self.assertEqual(line.get('coveredBranches'), '2')
+
+    def test_different_function_layouts_do_not_share_exclusions_across_reports(self):
+        root = Path.cwd().resolve()
+        source = f'-:0:Source:{root}/src/main.cc\nfunction operation<int>() called 1 returned 100%\n1:10:operation();\n'
+        reports = [source + 'branch 0 taken 1 (fallthrough)\nbranch 1 taken 0 (throw)\n',
+                   source + 'branch 0 taken 1 (fallthrough)\nbranch 1 taken 0\n']
+        for order in [reports, list(reversed(reports))]:
+            merged = {}
+            for report in order:
+                coverage_tool.merge_report(report, root, merged)
+            line = coverage_tool.coverage_xml(merged).find('./file/lineToCover')
+            self.assertEqual(line.get('branchesToCover'), '2')
+            self.assertEqual(line.get('coveredBranches'), '1')
 
     def test_external_headers_are_omitted(self):
         merged = {}
