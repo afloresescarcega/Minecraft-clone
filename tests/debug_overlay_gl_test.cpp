@@ -134,7 +134,7 @@ RenderPass::RenderPass(int vao,
                        const std::vector<const char*> /*shaders*/,
                        const std::vector<ShaderUniformPtr> /*uniforms*/,
                        const std::vector<const char*> /*output*/)
-    : vao_(vao), sampler2d_(0)
+    : vao_(vao)
 {
     ++glState().created_passes;
 }

@@ -15,25 +15,7 @@ FetchContent_Declare(
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
-# Bitmap tests - build independently without main project dependencies
-add_executable(bitmap_test
-  bitmap_test.cpp
-  ${CMAKE_SOURCE_DIR}/lib/pmdreader/bitmap.cpp
-)
-
-# Include only what we need for bitmap tests
-target_include_directories(bitmap_test PRIVATE
-  ${CMAKE_SOURCE_DIR}/lib/pmdreader
-  ${CMAKE_SOURCE_DIR}/lib/utgraphicsutil
-)
-
-target_link_libraries(bitmap_test PRIVATE
-  GTest::gtest_main
-)
-
-# Add test to CTest
 include(GoogleTest)
-gtest_discover_tests(bitmap_test)
 
 # DebugGL tests - build with stubbed OpenGL/GLFW headers
 add_executable(debuggl_test
@@ -72,7 +54,6 @@ target_include_directories(gui_test BEFORE PRIVATE
 
 target_include_directories(gui_test PRIVATE
   ${CMAKE_SOURCE_DIR}/src
-  ${CMAKE_SOURCE_DIR}/lib/pmdreader
   ${CMAKE_SOURCE_DIR}/lib/utgraphicsutil
   ${CMAKE_SOURCE_DIR}/lib
 )
@@ -148,15 +129,9 @@ gtest_discover_tests(debug_overlay_gl_test)
 # Support both "Coverage" and "Debug-Coverage" build types
 if(CMAKE_BUILD_TYPE MATCHES "Coverage")
   if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(bitmap_test PRIVATE --coverage -fprofile-arcs -ftest-coverage)
-    target_link_options(bitmap_test PRIVATE --coverage)
-    target_compile_options(debuggl_test PRIVATE --coverage -fprofile-arcs -ftest-coverage)
-    target_link_options(debuggl_test PRIVATE --coverage)
-    target_compile_options(gui_test PRIVATE --coverage -fprofile-arcs -ftest-coverage)
-    target_link_options(gui_test PRIVATE --coverage)
-    target_compile_options(debug_overlay_test PRIVATE --coverage -fprofile-arcs -ftest-coverage)
-    target_link_options(debug_overlay_test PRIVATE --coverage)
-    target_compile_options(debug_overlay_gl_test PRIVATE --coverage -fprofile-arcs -ftest-coverage)
-    target_link_options(debug_overlay_gl_test PRIVATE --coverage)
+    foreach(test_target debuggl_test gui_test debug_overlay_test debug_overlay_gl_test)
+      target_compile_options(${test_target} PRIVATE --coverage -fprofile-arcs -ftest-coverage)
+      target_link_options(${test_target} PRIVATE --coverage)
+    endforeach()
   endif()
 endif()

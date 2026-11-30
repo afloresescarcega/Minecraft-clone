@@ -8,63 +8,28 @@
 
 void generate_geometry_helper(std::vector<glm::vec4>& obj_vertices,
                         std::vector<glm::uvec3>& obj_faces,
-						glm::vec4 origin,
-						  std::size_t vertex_offset, unsigned face_mask = 63)
+                        glm::vec4 origin,
+                        std::size_t vertex_offset, unsigned face_mask = 63, float size = kTileLen)
 {
-
-    glm::vec4 p0 = glm::vec4(origin.x, origin.y, origin.z, 1);
-    glm::vec4 p1 = glm::vec4(origin.x + kTileLen, origin.y, origin.z, 1);
-    glm::vec4 p2 = glm::vec4(origin.x + kTileLen, origin.y + kTileLen, origin.z, 1);
-    glm::vec4 p3 = glm::vec4(origin.x, origin.y + kTileLen, origin.z, 1);
-
-    glm::vec4 p4 = glm::vec4(origin.x + kTileLen, origin.y, origin.z + kTileLen, 1);
-    glm::vec4 p5 = glm::vec4(origin.x, origin.y, origin.z + kTileLen, 1);
-    glm::vec4 p6 = glm::vec4(origin.x + kTileLen, origin.y + kTileLen, origin.z + kTileLen, 1);
-    glm::vec4 p7 = glm::vec4(origin.x, origin.y + kTileLen, origin.z + kTileLen, 1);
-
-    /*0*/ obj_vertices.push_back(p0);
-    /*1*/ obj_vertices.push_back(p1);
-    /*2*/ obj_vertices.push_back(p2);
-    /*3*/ obj_vertices.push_back(p3);
-
-    /*4*/ obj_vertices.push_back(p4);
-    /*5*/ obj_vertices.push_back(p5);
-    /*6*/ obj_vertices.push_back(p6);
-    /*7*/ obj_vertices.push_back(p7);
-    if (face_mask & (1u << 0)) {
-        // Arbitrarily chosen front
-        obj_faces.push_back(glm::uvec3(vertex_offset + 2, vertex_offset + 1, vertex_offset));
-        obj_faces.push_back(glm::uvec3(vertex_offset + 3, vertex_offset + 2, vertex_offset));
-    }
-
-    if (face_mask & (1u << 1)) {
-        // Arbitrarily chosen back
-        obj_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset + 5, vertex_offset + 4));
-        obj_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset + 7, vertex_offset + 4));
-    }
-
-    if (face_mask & (1u << 2)) {
-        // Arbitrarily chosen top
-        obj_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset+2, vertex_offset+3));
-        obj_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset+6, vertex_offset+3));
-    }
-
-    if (face_mask & (1u << 3)) {
-        // Arbitrarily chosen bottom
-        obj_faces.push_back(glm::uvec3(vertex_offset+1, vertex_offset+4, vertex_offset+5));
-        obj_faces.push_back(glm::uvec3(vertex_offset, vertex_offset+1, vertex_offset+5));
-    }
-
-    if (face_mask & (1u << 4)) {
-        // Arbitrarily chosen right
-        obj_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset+4, vertex_offset+1));
-        obj_faces.push_back(glm::uvec3(vertex_offset + 2, vertex_offset+6, vertex_offset+1));
-    }
-
-    if (face_mask & (1u << 5)) {
-        // Arbitrarily chosen left
-        obj_faces.push_back(glm::uvec3(vertex_offset + 3, vertex_offset, vertex_offset + 5));
-        obj_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset + 3, vertex_offset + 5));
+    static constexpr float kCorners[8][3] = {
+        {0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
+        {1, 0, 1}, {0, 0, 1}, {1, 1, 1}, {0, 1, 1},
+    };
+    static constexpr unsigned kFaces[6][6] = {
+        {2, 1, 0, 3, 2, 0}, // front
+        {7, 5, 4, 6, 7, 4}, // back
+        {6, 2, 3, 7, 6, 3}, // top
+        {1, 4, 5, 0, 1, 5}, // bottom
+        {6, 4, 1, 2, 6, 1}, // right
+        {3, 0, 5, 7, 3, 5}, // left
+    };
+    for (const auto& c : kCorners)
+        obj_vertices.emplace_back(origin.x + c[0] * size, origin.y + c[1] * size, origin.z + c[2] * size, 1.0f);
+    for (unsigned side = 0; side < 6; ++side) {
+        if (!(face_mask & (1u << side))) continue;
+        const auto& f = kFaces[side];
+        obj_faces.emplace_back(vertex_offset + f[0], vertex_offset + f[1], vertex_offset + f[2]);
+        obj_faces.emplace_back(vertex_offset + f[3], vertex_offset + f[4], vertex_offset + f[5]);
     }
 }
 
@@ -188,50 +153,11 @@ void create_clouds(std::vector<glm::vec4>& vertices, std::vector<glm::uvec3>& fa
     }
 }
 
-void create_satelite(std::vector<glm::vec4>& satelite_vertices, std::vector<glm::uvec3>& satelite_faces){
+void create_satelite(std::vector<glm::vec4>& satelite_vertices, std::vector<glm::uvec3>& satelite_faces)
+{
     satelite_vertices.clear();
     satelite_faces.clear();
-
-    float satelite_width = 100.0f;
-
-    float init_x = 500.0f;
-    float init_y = 50.0f;
-    float init_z = 0.0f;
-    float vertex_offset = 0.0f;
-
-    /*0*/ satelite_vertices.push_back(glm::vec4(init_x, init_y, init_z, 1));
-    /*1*/ satelite_vertices.push_back(glm::vec4(init_x + satelite_width, init_y, init_z, 1));
-    /*2*/ satelite_vertices.push_back(glm::vec4(init_x + satelite_width, init_y + satelite_width, init_z, 1));
-    /*3*/ satelite_vertices.push_back(glm::vec4(init_x, init_y + satelite_width, init_z, 1));
-
-    /*4*/ satelite_vertices.push_back(glm::vec4(init_x + satelite_width, init_y, init_z + satelite_width, 1));
-    /*5*/ satelite_vertices.push_back(glm::vec4(init_x, init_y, init_z + satelite_width, 1));
-    /*6*/ satelite_vertices.push_back(glm::vec4(init_x + satelite_width, init_y + satelite_width, init_z + satelite_width, 1));
-    /*7*/ satelite_vertices.push_back(glm::vec4(init_x, init_y + satelite_width, init_z + satelite_width, 1));
-
-    // Arbitrarily chosen front
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 2, vertex_offset + 1, vertex_offset));
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 3, vertex_offset + 2, vertex_offset));
-
-    // Arbitrarily chosen back
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset + 5, vertex_offset + 4));
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset + 7, vertex_offset + 4));
-
-    // Arbitrarily chosen top
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset+2, vertex_offset+3));
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset+6, vertex_offset+3));
-
-    // Arbitrarily chosen bottom
-    satelite_faces.push_back(glm::uvec3(vertex_offset+1, vertex_offset+4, vertex_offset+5));
-    satelite_faces.push_back(glm::uvec3(vertex_offset, vertex_offset+1, vertex_offset+5));
-
-    // Arbitrarily chosen right
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 6, vertex_offset+4, vertex_offset+1));
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 2, vertex_offset+6, vertex_offset+1));
-
-    // Arbitrarily chosen left
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 3, vertex_offset, vertex_offset + 5));
-    satelite_faces.push_back(glm::uvec3(vertex_offset + 7, vertex_offset + 3, vertex_offset + 5));
+    generate_geometry_helper(satelite_vertices, satelite_faces, glm::vec4(500.0f, 50.0f, 0.0f, 1.0f), 0, 63, 100.0f);
 }
 
 
