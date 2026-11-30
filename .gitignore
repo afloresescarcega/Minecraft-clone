@@ -17,3 +17,6 @@ coverage_filtered.info
 
 # Temporary test files
 tests/*.bmp
+
+# Python validation tools
+__pycache__/

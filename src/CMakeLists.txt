@@ -3,6 +3,7 @@ SET(pwd ${CMAKE_CURRENT_LIST_DIR})
 SET(src "")
 AUX_SOURCE_DIRECTORY(${pwd} src)
 add_executable(minecraft ${src})
+target_compile_definitions(minecraft PRIVATE MINECRAFT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 message(STATUS "minecraft added ${src}")
 
 target_link_libraries(minecraft ${stdgl_libraries})

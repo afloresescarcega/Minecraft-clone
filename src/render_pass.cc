@@ -280,6 +280,16 @@ void RenderPass::updateVBO(int position, const void* data, size_t size)
 				data, GL_STATIC_DRAW));
 }
 
+void RenderPass::updateIndex(const std::vector<glm::uvec3>& indices)
+{
+    const auto meta = input_.getIndexMeta();
+    CHECK_GL_ERROR(glBindVertexArray(vao_));
+    CHECK_GL_ERROR(glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glbuffers_.back()));
+    CHECK_GL_ERROR(glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                               indices.size() * meta.getElementSize(), indices.data(), GL_DYNAMIC_DRAW));
+    input_.assignIndex(indices.data(), indices.size(), meta.element_length);
+}
+
 void RenderPass::setup()
 {
 	// Switch to our object VAO.

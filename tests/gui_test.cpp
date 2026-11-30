@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 #include <cmath>
+#include <set>
+#include <tuple>
+#include <glm/gtc/matrix_transform.hpp>
 
 // Define GLM experimental features before including headers (check if not already defined)
 #ifndef GLM_ENABLE_EXPERIMENTAL
@@ -85,6 +88,8 @@ void glfwSetWindowShouldClose(GLFWwindow* window, int value) {
 
 // Include GUI header
 #include "gui.h"
+#include "procedure_geometry.h"
+#include "config.h"
 
 class GUITest : public ::testing::Test {
 protected:
@@ -705,4 +710,178 @@ TEST_F(GUITest, RecordsLastKeyNameForAllMappedAndUnknownKeys) {
         gui.keyCallback(entry.first, 0, GLFW_PRESS, 0);
         EXPECT_STREQ(gui.last_key_name, entry.second);
     }
+}
+
+// Every base tile must remain sealed, including tiles in front of the camera.
+TEST_F(GUITest, TerrainBaseHasNoHolesWhenLookingAcrossPlatformEdge) {
+    GUI gui(window, pn);
+    gui.eye_ = glm::vec3(47.5f, 12.5f, 47.5f);
+    for (const glm::vec3 look : {glm::vec3(0, -0.5f, -1), glm::vec3(1, -0.5f, 0),
+                                glm::vec3(0, -0.5f, 1), glm::vec3(-1, -0.5f, 0)}) {
+        gui.look_ = glm::normalize(look);
+        std::vector<glm::vec4> vertices;
+        std::vector<glm::uvec3> faces;
+        create_floor(vertices, faces, glm::vec3(0), pn);
+        int base_top_triangles = 0;
+        for (const auto face : faces) {
+            const auto a = vertices[face.x], b = vertices[face.y], c = vertices[face.z];
+            if (a.y == 5 && b.y == 5 && c.y == 5 &&
+                glm::cross(glm::vec3(b-a), glm::vec3(c-a)).y > 0)
+                ++base_top_triangles;
+        }
+        EXPECT_EQ(base_top_triangles, 20 * 20 * 2);
+    }
+}
+
+TEST_F(GUITest, LookingUpAndDownDoesNotRemoveWorldGeometry) {
+    GUI gui(window, pn);
+    gui.eye_ = glm::vec3(50.0f, 65.0f, 50.0f);
+    std::vector<glm::vec4> reference_vertices, vertices;
+    std::vector<glm::uvec3> reference_faces, faces;
+    const glm::vec3 displacement(0);
+    create_floor(reference_vertices, reference_faces, displacement, pn);
+    for (float pitch : {-89.0f, -45.0f, 0.0f, 20.0f, 45.0f, 89.0f}) {
+        gui.look_ = glm::vec3(0, sin(glm::radians(pitch)), -cos(glm::radians(pitch)));
+        create_floor(vertices, faces, displacement, pn);
+        EXPECT_TRUE(vertices == reference_vertices) << "pitch=" << pitch;
+        EXPECT_TRUE(faces == reference_faces) << "pitch=" << pitch;
+        EXPECT_EQ(terrain_mesh_fingerprint(vertices, faces),
+                  terrain_mesh_fingerprint(reference_vertices, reference_faces));
+        for (const auto face : faces) {
+            ASSERT_LT(face.x, vertices.size());
+            ASSERT_LT(face.y, vertices.size());
+            ASSERT_LT(face.z, vertices.size());
+        }
+    }
+}
+
+TEST_F(GUITest, TerrainFingerprintDetectsGeometryChanges) {
+    std::vector<glm::vec4> vertices{glm::vec4(0, 0, 0, 1), glm::vec4(5, 0, 0, 1), glm::vec4(0, 5, 0, 1)};
+    std::vector<glm::uvec3> faces{glm::uvec3(0, 1, 2)};
+    const auto original = terrain_mesh_fingerprint(vertices, faces);
+    vertices[0].x = 5;
+    EXPECT_NE(original, terrain_mesh_fingerprint(vertices, faces));
+    vertices[0].x = 0;
+    faces[0] = glm::uvec3(0, 2, 1);
+    EXPECT_NE(original, terrain_mesh_fingerprint(vertices, faces));
+}
+
+TEST_F(GUITest, HorizontalWalkingSpeedDoesNotDependOnPitch) {
+    for (int key : {GLFW_KEY_W, GLFW_KEY_S}) {
+        for (float pitch : {-89.0f, -60.0f, 0.0f, 60.0f, 89.0f}) {
+            GUI gui(window, pn);
+            gui.eye_ = glm::vec3(47.5f, 65.0f, 47.5f);
+            const float p = glm::radians(pitch);
+            gui.look_ = glm::vec3(-cos(p) / sqrt(2.0f), sin(p), -cos(p) / sqrt(2.0f));
+            gui.keyCallback(key, 0, GLFW_PRESS, 0);
+            const auto travel = gui.getDisplacement();
+            const double sign = key == GLFW_KEY_W ? -1.0 : 1.0;
+            EXPECT_NEAR(travel.x, sign * gui.zoom_speed_ / sqrt(2.0), 1e-6) << pitch;
+            EXPECT_NEAR(travel.z, sign * gui.zoom_speed_ / sqrt(2.0), 1e-6) << pitch;
+            EXPECT_DOUBLE_EQ(travel.y, 0.0);
+            EXPECT_FLOAT_EQ(gui.eye_.y, 65.0f);
+        }
+    }
+}
+
+TEST_F(GUITest, ExactlyVerticalLookKeepsWalkingAlongYaw) {
+    GUI gui(window, pn);
+    gui.eye_ = glm::vec3(47.5f, 65.0f, 47.5f);
+    gui.yaw = 90.0f;
+    gui.look_ = glm::vec3(0, -1, 0);
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    EXPECT_NEAR(gui.getDisplacement().x, -gui.zoom_speed_, 1e-6);
+    EXPECT_NEAR(gui.getDisplacement().z, 0, 1e-6);
+    EXPECT_DOUBLE_EQ(gui.getDisplacement().y, 0);
+}
+
+TEST_F(GUITest, OrbitMovementStillFollowsVerticalLookDirection) {
+    GUI gui(window, pn);
+    gui.fps_mode_ = false;
+    gui.eye_ = glm::vec3(47.5f, 65.0f, 47.5f);
+    gui.look_ = glm::vec3(0, -0.8f, -0.6f);
+    gui.keyCallback(GLFW_KEY_W, 0, GLFW_PRESS, 0);
+    EXPECT_NEAR(gui.getDisplacement().y, -0.4, 1e-6);
+    EXPECT_NEAR(gui.getDisplacement().z, -0.3, 1e-6);
+}
+
+TEST_F(GUITest, CloudMeshDoesNotRenderFacesInsideConnectedClouds) {
+    GUI gui(window, pn);
+    std::vector<glm::vec4> vertices;
+    std::vector<glm::uvec3> faces;
+    create_clouds(vertices, faces, glm::vec3(0), pn);
+    ASSERT_FALSE(faces.empty());
+    std::set<std::tuple<int, int, int>> occupied;
+    for (std::size_t i = 0; i < vertices.size(); i += 8) {
+        const auto origin = vertices[i];
+        occupied.emplace(int(origin.x), int(origin.y), int(origin.z));
+    }
+    std::size_t expected_faces = 0;
+    const int neighbors[6][3] = {{0,0,-5}, {0,0,5}, {0,5,0}, {0,-5,0}, {5,0,0}, {-5,0,0}};
+    for (const auto& cell : occupied) {
+        for (const auto& n : neighbors) {
+            if (!occupied.count({std::get<0>(cell) + n[0], std::get<1>(cell) + n[1], std::get<2>(cell) + n[2]}))
+                expected_faces += 2;
+        }
+    }
+    EXPECT_EQ(faces.size(), expected_faces);
+    std::size_t internal_faces = 0;
+    for (auto face : faces) {
+        ASSERT_LT(face.x, vertices.size());
+        ASSERT_LT(face.y, vertices.size());
+        ASSERT_LT(face.z, vertices.size());
+        const auto a = vertices[face.x], b = vertices[face.y], c = vertices[face.z];
+        const auto normal = glm::normalize(glm::cross(glm::vec3(b-a), glm::vec3(c-a)));
+        const auto neighbor = vertices[(face.x / 8) * 8] + glm::vec4(normal * kTileLen, 0);
+        internal_faces += occupied.count({int(neighbor.x), int(neighbor.y), int(neighbor.z)});
+    }
+    EXPECT_EQ(internal_faces, 0u);
+    gui.look_ = glm::vec3(0, 1, 0);
+    std::vector<glm::vec4> turned_vertices;
+    std::vector<glm::uvec3> turned_faces;
+    create_clouds(turned_vertices, turned_faces, glm::vec3(0), pn);
+    EXPECT_TRUE(vertices == turned_vertices);
+    EXPECT_TRUE(faces == turned_faces);
+}
+
+TEST(CloudFrustumTest, IncludesScreenEdgesAndUsesHorizontalAspectRatio) {
+    const auto wide = extract_frustum_planes(glm::perspective(glm::radians(45.0f), 2.5f, .1f, 1000.0f));
+    const auto square = extract_frustum_planes(glm::perspective(glm::radians(45.0f), 1.0f, .1f, 1000.0f));
+    EXPECT_TRUE(intersects_frustum(wide, {7,-.5f,-10}, {8,.5f,-9}));
+    EXPECT_FALSE(intersects_frustum(square, {7,-.5f,-10}, {8,.5f,-9}));
+    EXPECT_TRUE(intersects_frustum(square, {-100,-100,-10}, {100,100,-9}));
+    EXPECT_TRUE(intersects_frustum(square, {3,-.5f,-10}, {5,.5f,-9}));
+    EXPECT_FALSE(intersects_frustum(square, {20,-.5f,-10}, {25,.5f,-9}));
+}
+
+TEST(CloudFrustumTest, HandlesNearFarAndBehindCamera) {
+    const auto planes = extract_frustum_planes(glm::perspective(glm::radians(45.0f), 1.0f, .1f, 1000.0f));
+    EXPECT_TRUE(intersects_frustum(planes, {-.01f,-.01f,-.15f}, {.01f,.01f,-.05f}));
+    EXPECT_FALSE(intersects_frustum(planes, {-.01f,-.01f,-.05f}, {.01f,.01f,-.01f}));
+    EXPECT_FALSE(intersects_frustum(planes, {-1,-1,10}, {1,1,15}));
+    EXPECT_FALSE(intersects_frustum(planes, {-1,-1,-1100}, {1,1,-1050}));
+}
+
+TEST_F(GUITest, CloudCullingReactsToCameraTurnsAndKeepsCompleteVisibleBlocks) {
+    GUI gui(window, pn);
+    std::vector<glm::vec4> vertices;
+    std::vector<glm::uvec3> faces, upward, downward;
+    create_clouds(vertices, faces, glm::vec3(0), pn);
+    const auto projection = glm::perspective(glm::radians(45.0f), 4.0f/3.0f, .1f, 1000.0f);
+    const glm::vec3 eye(50, 65, 50);
+    cull_cloud_faces(vertices, faces, projection * glm::lookAt(eye, eye + glm::vec3(0,1,-.2f), glm::vec3(0,0,1)), upward);
+    cull_cloud_faces(vertices, faces, projection * glm::lookAt(eye, eye + glm::vec3(0,-1,-.2f), glm::vec3(0,0,1)), downward);
+    EXPECT_GT(upward.size(), 0u);
+    EXPECT_LT(upward.size(), faces.size());
+    EXPECT_TRUE(downward.empty());
+    const auto planes = extract_frustum_planes(projection * glm::lookAt(eye, eye + glm::vec3(0,1,-.2f), glm::vec3(0,0,1)));
+    std::size_t visible_index = 0;
+    for (auto face : faces) {
+        const auto minimum = glm::vec3(vertices[(face.x / 8) * 8]);
+        if (intersects_frustum(planes, minimum, minimum + glm::vec3(kTileLen))) {
+            ASSERT_LT(visible_index, upward.size());
+            EXPECT_TRUE(face == upward[visible_index++]);
+        }
+    }
+    EXPECT_EQ(visible_index, upward.size());
 }

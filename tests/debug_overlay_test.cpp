@@ -45,10 +45,18 @@ TEST(DebugCliOptionsTest, ParsesAllFlagsAndHandlesEdgeCases)
 {
     const char* default_argv[] = {"minecraft"};
     const auto defaults = parseDebugCliOptions(1, default_argv);
-    EXPECT_FALSE(defaults.debug_overlay);
-    EXPECT_FALSE(defaults.debug_log);
+    EXPECT_TRUE(defaults.debug_overlay);
+    EXPECT_TRUE(defaults.debug_log);
     EXPECT_FALSE(defaults.show_help);
+    EXPECT_FALSE(defaults.free_cursor);
+    const char* free_cursor_argv[] = {"minecraft", "--free-cursor"};
+    EXPECT_TRUE(parseDebugCliOptions(2, free_cursor_argv).free_cursor);
     EXPECT_EQ(defaults.screenshot_dir, ".");
+
+    const char* quiet_argv[] = {"minecraft", "--no-debug-overlay", "--no-debug-log"};
+    const auto quiet = parseDebugCliOptions(3, quiet_argv);
+    EXPECT_FALSE(quiet.debug_overlay);
+    EXPECT_FALSE(quiet.debug_log);
 
     const char* full_argv[] = {
         "minecraft", "--debug-overlay", "--debug-log", "--screenshot-dir",
@@ -213,8 +221,10 @@ TEST(DebugFormattingTest, FormatsOverlayLinesAndTelemetryWithoutTruncation)
     r.physics.jump = {JumpReadout::State::Landed, 2, 62.5f, 72.5f, 62.5f};
 
     const auto lines = formatDebugOverlayLines(r);
-    ASSERT_EQ(lines.size(), 11u);
+    ASSERT_EQ(lines.size(), 14u);
     EXPECT_EQ(lines[1].text, "STATUS: OK");
+    EXPECT_NE(lines[11].text.find("BUILD WORLD-MESH-V3"), std::string::npos);
+    EXPECT_NE(lines[12].text.find("CLOUDS FRUSTUM"), std::string::npos);
     EXPECT_EQ(lines[1].tone, DebugLineTone::Ok);
     EXPECT_NE(lines[3].text.find("MOVE BLOCKED (#3)"), std::string::npos);
     EXPECT_EQ(lines[3].tone, DebugLineTone::Warning);

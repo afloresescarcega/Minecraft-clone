@@ -277,6 +277,12 @@ DebugCliOptions parseDebugCliOptions(int argc, const char* const* argv)
         const char* arg = argv[i];
         if (std::strcmp(arg, "--debug-overlay") == 0) {
             options.debug_overlay = true;
+        } else if (std::strcmp(arg, "--free-cursor") == 0) {
+            options.free_cursor = true;
+        } else if (std::strcmp(arg, "--no-debug-overlay") == 0) {
+            options.debug_overlay = false;
+        } else if (std::strcmp(arg, "--no-debug-log") == 0) {
+            options.debug_log = false;
         } else if (std::strcmp(arg, "--debug-log") == 0) {
             options.debug_log = true;
         } else if (std::strcmp(arg, "--screenshot-dir") == 0 && i + 1 < argc) {
@@ -448,9 +454,9 @@ std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readou
     const std::string jump_line = formatJumpOverlayLine(readout.physics.jump);
     appendLine(lines, jump_line.c_str(), DebugLineTone::Normal);
 
-    std::snprintf(buf.data(), buf.size(), "TERRAIN %zu/%zu TRI  CLOUDS %zu TRI",
+    std::snprintf(buf.data(), buf.size(), "TERRAIN %zu/%zu TRI  CLOUDS %zu/%zu",
                   readout.scene.terrain_triangles, readout.scene.terrain_ebo_capacity,
-                  readout.scene.cloud_triangles);
+                  readout.scene.cloud_triangles, readout.scene.cloud_total_triangles);
     appendLine(lines, buf.data(), DebugLineTone::Normal, true);
 
     std::snprintf(buf.data(), buf.size(), "SKY %s %.0f%%  T %.2f  SAT %zu TRI",
@@ -460,6 +466,11 @@ std::vector<DebugOverlayLine> formatDebugOverlayLines(const DebugReadout& readou
                   readout.scene.satellite_triangles);
     appendLine(lines, buf.data(), DebugLineTone::Normal);
 
+    appendLine(lines, "BUILD WORLD-MESH-V3 " __DATE__ " " __TIME__, DebugLineTone::Muted);
+    std::snprintf(buf.data(), buf.size(), "MESH %016llX  CLOUDS FRUSTUM",
+                  static_cast<unsigned long long>(readout.scene.terrain_fingerprint));
+    appendLine(lines, buf.data(), DebugLineTone::Normal);
+    appendLine(lines, "WORLD X/Z 0..100 Y 0..50 | NEAR .1 FAR 1000", DebugLineTone::Muted);
     return lines;
 }
 
@@ -471,14 +482,14 @@ std::string formatDebugTelemetryLine(const DebugReadout& readout)
         status = "WARN:" + joinTokens(warnings, ",");
     }
     const std::string jump_str = formatJumpTelemetry(readout.physics.jump);
-    std::array<char, 512> buf{};
+    std::array<char, 768> buf{};
 
     std::snprintf(
         buf.data(), buf.size(),
         "[DEBUG] frame=%zu fb=%dx%d fps=%.1f ms=%.1f max_ms=%.1f mode=%s "
         "eye=%.2f,%.2f,%.2f gnd=%.2f trvl=%.2f,%.2f,%.2f "
         "yaw=%.1f pitch=%.1f look=%.2f,%.2f,%.2f ground=%s vy=%.2f "
-        "jump=%s key=%s blocked=%zu terrain=%zu/%zu clouds=%zu sky=%s:%.0f%% status=%s",
+        "jump=%s key=%s blocked=%zu terrain=%zu/%zu clouds=%zu/%zu sky=%s:%.0f%% status=%s mesh=%016llx build=WORLD-MESH-V3",
         readout.frame.frame_count,
         readout.frame.fb_width,
         readout.frame.fb_height,
@@ -499,9 +510,11 @@ std::string formatDebugTelemetryLine(const DebugReadout& readout)
         readout.scene.terrain_triangles,
         readout.scene.terrain_ebo_capacity,
         readout.scene.cloud_triangles,
+        readout.scene.cloud_total_triangles,
         readout.scene.sun_active ? "sun" : "moon",
         readout.scene.sky_progress * 100.0f,
-        status.c_str());
+        status.c_str(),
+        static_cast<unsigned long long>(readout.scene.terrain_fingerprint));
     return std::string(buf.data());
 }
 
