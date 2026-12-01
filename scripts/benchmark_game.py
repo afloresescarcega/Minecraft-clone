@@ -43,7 +43,7 @@ def summarize(rows):
 
 
 def assert_no_game_running(executables):
-    names = {'minecraft', *(path.name for path in executables)}
+    names = {'memecraft', *(path.name for path in executables)}
     processes = subprocess.check_output(['ps', '-A', '-o', 'pid=,comm='], text=True)
     running = []
     for line in processes.splitlines():

@@ -10,7 +10,7 @@ class DebugLogTest : public ::testing::Test {
 protected:
     std::string executable;
     void SetUp() override {
-        executable = ::testing::TempDir() + "minecraft-log-" + std::to_string(
+        executable = ::testing::TempDir() + "memecraft-log-" + std::to_string(
             std::chrono::high_resolution_clock::now().time_since_epoch().count());
     }
     void TearDown() override { std::remove((executable + ".debug.log").c_str()); }
@@ -40,7 +40,7 @@ TEST_F(DebugLogTest, DisabledLoggingDoesNotCreateFile) {
 
 TEST_F(DebugLogTest, UnwritablePathKeepsConsoleTelemetry) {
     std::ostringstream console;
-    DebugLog log(executable + "/missing/minecraft", true, "BUILD test", console);
+    DebugLog log(executable + "/missing/memecraft", true, "BUILD test", console);
     log.write(DebugReadout{});
     EXPECT_NE(console.str().find("using console"), std::string::npos);
     EXPECT_NE(console.str().find("[DEBUG] frame="), std::string::npos);

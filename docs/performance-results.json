@@ -168,7 +168,7 @@
     "compiler": "AppleClang 21.0.0.21000401",
     "build": "Release (-O3 -DNDEBUG)",
     "baseline_commit": "c1b8fde",
-    "raw_data_directory": "/tmp/minecraft-performance/release-final",
+    "raw_data_directory": "/tmp/memecraft-performance/release-final",
     "other_game_processes": 0,
     "background_load": "System indexing and other desktop applications remained active; runs alternated."
   },

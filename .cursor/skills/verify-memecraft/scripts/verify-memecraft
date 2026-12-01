@@ -6,7 +6,7 @@ build_dir="$root/build"
 
 usage() {
   cat >&2 <<'EOF'
-Usage: verify-minecraft <command> [args...]
+Usage: verify-memecraft <command> [args...]
 
 Commands:
   new                                          Create a scratch run directory and print its path
@@ -72,7 +72,7 @@ if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: An
 }
 
 input_driver="$build_dir/verify-input/input-driver"
-input_source="$root/.cursor/skills/verify-minecraft/scripts/input-driver.swift"
+input_source="$root/.cursor/skills/verify-memecraft/scripts/input-driver.swift"
 
 ensure_input_driver() {
   [[ "$(uname -s)" == Darwin ]] || { echo "input requires macOS" >&2; return 1; }
@@ -103,7 +103,7 @@ host_app() {
 cmd="${1:-}"
 case "$cmd" in
   new)
-    run=$(mktemp -d "${TMPDIR:-/tmp}/minecraft-verify.XXXXXX")
+    run=$(mktemp -d "${TMPDIR:-/tmp}/memecraft-verify.XXXXXX")
     (cd "$run" && pwd -P)
     exit 0
     ;;
@@ -113,7 +113,7 @@ case "$cmd" in
     ;;
   build)
     do_build
-    printf 'Built %s\n' "$build_dir/bin/minecraft"
+    printf 'Built %s\n' "$build_dir/bin/memecraft"
     exit 0
     ;;
   input-check)
@@ -138,15 +138,15 @@ shift
 run_arg="${1:-}"
 [[ -n "$run_arg" ]] || usage
 run=$(cd "$run_arg" && pwd -P)
-[[ "${run##*/}" == minecraft-verify.* ]] || { echo "Refusing non-verify run directory: $run" >&2; exit 2; }
+[[ "${run##*/}" == memecraft-verify.* ]] || { echo "Refusing non-verify run directory: $run" >&2; exit 2; }
 shift
 
 evidence="$run/evidence"
-app="$run/Minecraft Verification.app"
+app="$run/Memecraft Verification.app"
 if [[ "$(uname -s)" == Darwin ]]; then
-  binary="$app/Contents/MacOS/minecraft"
+  binary="$app/Contents/MacOS/memecraft"
 else
-  binary="$run/minecraft"
+  binary="$run/memecraft"
 fi
 
 owns_process() {
@@ -184,19 +184,19 @@ case "$cmd" in
 
     if [[ "$(uname -s)" == Darwin ]]; then
       mkdir -p "$app/Contents/MacOS"
-      cp "$build_dir/bin/minecraft" "$binary"
+      cp "$build_dir/bin/memecraft" "$binary"
       cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>minecraft</string>
-<key>CFBundleIdentifier</key><string>local.minecraft.verification</string>
-<key>CFBundleName</key><string>Minecraft Verification</string>
+<key>CFBundleExecutable</key><string>memecraft</string>
+<key>CFBundleIdentifier</key><string>local.memecraft.verification</string>
+<key>CFBundleName</key><string>Memecraft Verification</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
     else
-      cp "$build_dir/bin/minecraft" "$binary"
+      cp "$build_dir/bin/memecraft" "$binary"
     fi
 
     rm -f "$run/pid" "$evidence/exit-code.txt"
@@ -336,7 +336,7 @@ PLIST
         kill -9 "$pid" 2>/dev/null || true
       fi
     fi
-    rm -rf -- "$app" "$run/minecraft" "$run/pid"
+    rm -rf -- "$app" "$run/memecraft" "$run/pid"
     if [[ -f "$evidence/exit-code.txt" ]]; then
       printf 'Exit code: %s\n' "$(cat "$evidence/exit-code.txt")"
     fi

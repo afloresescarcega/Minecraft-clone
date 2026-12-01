@@ -94,7 +94,7 @@ def main():
     if not data_files:
         parser.error('No .gcda files found; run the coverage-instrumented tests first.')
     for data_file in data_files:
-        with tempfile.TemporaryDirectory(prefix='minecraft-gcov-') as scratch:
+        with tempfile.TemporaryDirectory(prefix='memecraft-gcov-') as scratch:
             subprocess.run(shlex.split(args.gcov) + ['--demangled-names', '--preserve-paths', '--branch-probabilities',
                            '--branch-counts', str(data_file)], cwd=scratch, check=True,
                            stdout=subprocess.DEVNULL)

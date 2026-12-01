@@ -1256,7 +1256,7 @@ bool findStandingCell(PerlinNoise* pn, Accept accept) {
 }
 } // namespace
 
-TEST_F(GUITest, PlayerIsMinecraftSizedAndCanStandInATwoBlockGap) {
+TEST_F(GUITest, PlayerIsMemecraftSizedAndCanStandInATwoBlockGap) {
     EXPECT_FLOAT_EQ(kPlayerHeight, 9.0f);
     EXPECT_FLOAT_EQ(kPlayerEyeHeight, 8.1f);
     EXPECT_FLOAT_EQ(kPlayerWidth, 3.0f);
@@ -1327,8 +1327,8 @@ TEST_F(GUITest, OverhangAtHeadOrTorsoHeightBlocksEvenWhenFeetAreClear) {
     EXPECT_GT(gui.blocked_move_count, 0u);
 }
 
-TEST_F(GUITest, VerticalPhysicsMatchesMinecraftTiming) {
-    // Minecraft: jump apex 0.30 s, back on flat ground after ~0.60 s; 10-block fall in ~0.90 s;
+TEST_F(GUITest, VerticalPhysicsMatchesMemecraftTiming) {
+    // Memecraft: jump apex 0.30 s, back on flat ground after ~0.60 s; 10-block fall in ~0.90 s;
     // terminal speed 78.4 blocks/s.
     GUI jump(window, pn);
     const float takeoff = jump.eye_.y;
@@ -1374,7 +1374,7 @@ TEST(TerrainRenderingTest, FlatMeshPreservesSurfacePositionsAndOutwardLightingNo
 }
 
 TEST_F(GUITest, BenchmarkIsOptInAndLeavesNormalInputUntouched) {
-    char program[] = "minecraft";
+    char program[] = "memecraft";
     char* args[] = {program};
     PerformanceRun run(1, args);
     GUI gui(window, pn);
@@ -1388,7 +1388,7 @@ TEST_F(GUITest, BenchmarkIsOptInAndLeavesNormalInputUntouched) {
 }
 
 TEST(BenchmarkOptionsTest, ReportsMissingPathAndUnwritableOutput) {
-    char program[] = "minecraft";
+    char program[] = "memecraft";
     char benchmark[] = "--benchmark";
     char empty[] = "";
     char* missing[] = {program, benchmark};
@@ -1398,7 +1398,7 @@ TEST(BenchmarkOptionsTest, ReportsMissingPathAndUnwritableOutput) {
 }
 
 TEST_F(GUITest, BenchmarkWritesCompleteMovementRouteAndCapturesDiagnosticFrames) {
-    char program[] = "minecraft";
+    char program[] = "memecraft";
     char benchmark[] = "--benchmark";
     char profile[] = "--profile-render";
     char path[] = "performance-route-test.csv";
@@ -1433,7 +1433,7 @@ TEST_F(GUITest, BenchmarkWritesCompleteMovementRouteAndCapturesDiagnosticFrames)
 
 TEST_F(GUITest, CullingRouteCapturesEveryPoseAndExercisesCornerAndShiftedSky) {
     std::array<std::string, 5> arguments = {{
-        "minecraft", "--benchmark", "culling-route-test.csv", "--culling-route", "--profile-render"
+        "memecraft", "--benchmark", "culling-route-test.csv", "--culling-route", "--profile-render"
     }};
     std::array<char*, 5> args{};
     for (std::size_t i = 0; i < arguments.size(); ++i) args[i] = &arguments[i][0];

@@ -23,7 +23,7 @@
 PerlinNoise *pn = new PerlinNoise(3000);
 
 int window_width = 800, window_height = 600;
-const std::string window_title = "Minecraft";
+const std::string window_title = "Memecraft";
 
 const char* satelite_vertex_shader =
 #include "shaders/satelite.vert"
@@ -133,7 +133,7 @@ int main(int argc, char* argv[])
 #endif
 
     const std::string build_info = std::string("BUILD WORLD-MESH-V4 ") + __DATE__ + " " + __TIME__
-        + " source=" + MINECRAFT_SOURCE_DIR + " executable=" + argv[0];
+        + " source=" + MEMECRAFT_SOURCE_DIR + " executable=" + argv[0];
     DebugLog debug_log(argv[0], cli_options.debug_log, build_info, std::cout);
 
 	GLFWwindow *window = init_glefw();

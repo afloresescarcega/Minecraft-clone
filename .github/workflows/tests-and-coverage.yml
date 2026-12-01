@@ -70,7 +70,7 @@ jobs:
 
         # Exercise both unit-tested logic and the actual renderer under coverage.
         ctest --test-dir build_coverage/tests --output-on-failure
-        LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a build_coverage/bin/minecraft \
+        LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a build_coverage/bin/memecraft \
           --benchmark build_coverage/movement.csv --profile-render --free-cursor
         python3 -c 'from pathlib import Path; from scripts.benchmark_game import read_run; read_run(Path("build_coverage/movement.csv"))'
 

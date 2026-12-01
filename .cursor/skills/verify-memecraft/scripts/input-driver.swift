@@ -35,7 +35,7 @@ if args.count == 2 && args[1] == "check" {
     fail("input: NOT trusted. Synthetic input will be dropped.")
 }
 guard args.count >= 3, let pid = pid_t(args[1]) else { fail("bad arguments", 2) }
-guard AXIsProcessTrusted() else { fail("input: NOT trusted; run `verify-minecraft input-check` for setup.") }
+guard AXIsProcessTrusted() else { fail("input: NOT trusted; run `verify-memecraft input-check` for setup.") }
 let source = CGEventSource(stateID: .hidSystemState)
 
 func focusGame() {
