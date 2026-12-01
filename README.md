@@ -1,14 +1,14 @@
-# Minecraft
+# Memecraft
 
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=afloresescarcega_Minecraft-clone&metric=alert_status)](https://sonarcloud.io/project/overview?id=afloresescarcega_Minecraft-clone)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=afloresescarcega_Memecraft&metric=alert_status)](https://sonarcloud.io/project/overview?id=afloresescarcega_Memecraft)
 
-A C++14/OpenGL Minecraft clone with procedural terrain and clouds, a day/night cycle, first-person movement, and an orbit camera.
+Memecraft is a C++14/OpenGL game with procedural terrain and clouds, a day/night cycle, first-person movement, and an orbit camera.
 
 ## Screenshots and video
 
-Select the terrain screenshot to watch the [18-second gameplay video](docs/media/minecraft-demo.mp4?raw=true).
+Select the terrain screenshot to watch the [18-second gameplay video](docs/media/memecraft-demo.mp4?raw=true).
 
-[![Flying above the procedural terrain](docs/media/flight.png)](docs/media/minecraft-demo.mp4?raw=true)
+[![Flying above the procedural terrain](docs/media/flight.png)](docs/media/memecraft-demo.mp4?raw=true)
 
 ![The running game with the debug overlay enabled](docs/media/debug-overlay.png)
 
@@ -21,7 +21,7 @@ On Apple Silicon, use Apple Clang from Xcode Command Line Tools and the Homebrew
 brew install cmake pkg-config glm jpeg glew glfw
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DCMAKE_PREFIX_PATH="$(brew --prefix)"
 cmake --build build --parallel
-./build/bin/minecraft
+./build/bin/memecraft
 ```
 
 On other platforms, omit the Homebrew prefix option and install the corresponding dependencies. `BUILD_TESTS=OFF` skips the GoogleTest download. Run `./run_tests.sh` for unit tests.

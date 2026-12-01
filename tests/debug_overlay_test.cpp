@@ -43,23 +43,23 @@ DebugReadout makeHealthyReadout()
 
 TEST(DebugCliOptionsTest, ParsesAllFlagsAndHandlesEdgeCases)
 {
-    const char* default_argv[] = {"minecraft"};
+    const char* default_argv[] = {"memecraft"};
     const auto defaults = parseDebugCliOptions(1, default_argv);
     EXPECT_TRUE(defaults.debug_overlay);
     EXPECT_TRUE(defaults.debug_log);
     EXPECT_FALSE(defaults.show_help);
     EXPECT_FALSE(defaults.free_cursor);
-    const char* free_cursor_argv[] = {"minecraft", "--free-cursor"};
+    const char* free_cursor_argv[] = {"memecraft", "--free-cursor"};
     EXPECT_TRUE(parseDebugCliOptions(2, free_cursor_argv).free_cursor);
     EXPECT_EQ(defaults.screenshot_dir, ".");
 
-    const char* quiet_argv[] = {"minecraft", "--no-debug-overlay", "--no-debug-log"};
+    const char* quiet_argv[] = {"memecraft", "--no-debug-overlay", "--no-debug-log"};
     const auto quiet = parseDebugCliOptions(3, quiet_argv);
     EXPECT_FALSE(quiet.debug_overlay);
     EXPECT_FALSE(quiet.debug_log);
 
     const char* full_argv[] = {
-        "minecraft", "--debug-overlay", "--debug-log", "--screenshot-dir",
+        "memecraft", "--debug-overlay", "--debug-log", "--screenshot-dir",
         "/tmp/shots", // NOSONAR - string-only test fixture; no filesystem I/O
         "--unknown"
     };
@@ -69,13 +69,13 @@ TEST(DebugCliOptionsTest, ParsesAllFlagsAndHandlesEdgeCases)
     EXPECT_FALSE(parsed.show_help);
     EXPECT_EQ(parsed.screenshot_dir, "/tmp/shots"); // NOSONAR - string-only test fixture; no filesystem I/O
 
-    const char* help_long[] = {"minecraft", "--help"};
+    const char* help_long[] = {"memecraft", "--help"};
     EXPECT_TRUE(parseDebugCliOptions(2, help_long).show_help);
 
-    const char* help_short[] = {"minecraft", "-h"};
+    const char* help_short[] = {"memecraft", "-h"};
     EXPECT_TRUE(parseDebugCliOptions(2, help_short).show_help);
 
-    const char* dangling_dir[] = {"minecraft", "--screenshot-dir"};
+    const char* dangling_dir[] = {"memecraft", "--screenshot-dir"};
     EXPECT_EQ(parseDebugCliOptions(2, dangling_dir).screenshot_dir, ".");
 }
 
